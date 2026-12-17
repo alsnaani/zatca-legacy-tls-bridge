@@ -1,5 +1,5 @@
 #requires -Version 4.0
-param([ValidateSet('Menu','Watch')][string]$Mode='Menu')
+param([ValidateSet('Menu','Watch','Lab')][string]$Mode='Menu')
 Set-StrictMode -Version 2
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
@@ -567,9 +567,9 @@ function Install {
         throw $failure
     }
 }
-function Uninstall {
+function Uninstall([switch]$Confirmed) {
     $st=Assert-Managed
-    if((Read-Host 'Type REMOVE to restore direct ZATCA routing and remove the local relay') -cne 'REMOVE'){return}
+    if(-not $Confirmed -and (Read-Host 'Type REMOVE to restore direct ZATCA routing and remove the local relay') -cne 'REMOVE'){return}
     if(Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue){Submit-Maintenance 'Stop'}
     $lock=Lock
     try{
@@ -585,9 +585,50 @@ function Uninstall {
     Remove-Item -LiteralPath $Root -Recurse -Force
     Say 'Relay removed. OpenSSL vendor installation was left intact. Direct TLS may still fail on Server 2012 R2.'
 }
+function Invoke-DisposableLab {
+    # Never run the unattended lifecycle test on a customer machine or self-hosted runner.
+    if($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:ZATCA_DISPOSABLE_LAB -ne '1'){
+        throw 'Lab mode is restricted to the explicitly opted-in disposable GitHub-hosted Windows runner.'
+    }
+    if(Test-Path $Root){throw 'Lab requires a clean runner; refusing to alter existing installation.'}
+    Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,BuildNumber | Format-List
+    $installed=$false; $before=$null; $after=$null
+    try {
+        Install
+        $installed=$true
+        $before=State
+        if(-not (Running)){throw 'Lab: relay not running after installation'}
+        Say 'LAB PASS: installation, verified HTTPS GET and SYSTEM startup task.'
+        Submit-Maintenance 'Renew'
+        $after=State
+        if($before.Thumbprint -eq $after.Thumbprint){throw 'Lab: certificate thumbprint did not change'}
+        Test-WithRetry $after.Thumbprint
+        $old=Get-ChildItem Cert:\LocalMachine\Root | Where-Object {$_.Thumbprint -eq $before.Thumbprint}
+        if($old){throw 'Lab: replaced local certificate is still trusted'}
+        Say 'LAB PASS: certificate renewal and old certificate cleanup.'
+        Submit-Maintenance 'Stop'
+        $deadline=(Get-Date).AddSeconds(30)
+        while((Get-ScheduledTask -TaskName $TaskName).State -eq 'Running' -and (Get-Date) -lt $deadline){Start-Sleep -Seconds 1}
+        if((Get-ScheduledTask -TaskName $TaskName).State -eq 'Running'){throw 'Lab: supervisor did not stop'}
+        Start-ScheduledTask -TaskName $TaskName
+        for($i=0;$i -lt 30;$i++){if(Running){break};Start-Sleep -Seconds 1}
+        if(-not (Running)){throw 'Lab: relay did not restart from task'}
+        Test-WithRetry $after.Thumbprint
+        Say 'LAB PASS: task-driven stop/start (not an OS reboot).'
+    }finally{
+        if($installed){
+            Uninstall -Confirmed
+            if((Test-Path $Root) -or (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) -or @(Host-Lines).Count -gt 0){throw 'Lab: managed artifacts remain after removal'}
+            $thumbs=@(@($before,$after) | Where-Object {$_} | ForEach-Object {$_.Thumbprint})
+            if(Get-ChildItem Cert:\LocalMachine\Root | Where-Object {$_.Thumbprint -in $thumbs}){throw 'Lab: managed local certificate remains after removal'}
+            Say 'LAB PASS: uninstallation and scoped cleanup.'
+        }
+    }
+}
 try{
     Assert-Admin
     if($Mode -eq 'Watch'){Watch;exit 0}
+    if($Mode -eq 'Lab'){Invoke-DisposableLab;exit 0}
     Write-Host "`nZATCA LOCAL TLS RELAY - Windows Server`n" -ForegroundColor Cyan
     if(-not (Test-Path $Root)){
         Write-Host 'This installs a local HTTPS relay and trusts a new, locally generated leaf certificate for the ZATCA hostname.'
@@ -616,6 +657,6 @@ try{
     exit 0
 }catch{
     Write-Host ('ERROR: '+$_.Exception.Message) -ForegroundColor Red
-    if($Mode -eq 'Watch'){Log ('Fatal: '+$_.Exception.Message)}else{[void](Read-Host 'Press Enter to close')}
+    if($Mode -eq 'Watch'){Log ('Fatal: '+$_.Exception.Message)}elseif($Mode -eq 'Menu'){[void](Read-Host 'Press Enter to close')}
     exit 1
 }

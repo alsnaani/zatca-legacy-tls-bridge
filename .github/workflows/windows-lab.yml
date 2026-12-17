@@ -1,0 +1,63 @@
+name: Windows integration lab
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Relay.ps1'
+      - 'Prepare-Payload.ps1'
+      - '.github/workflows/windows-lab.yml'
+      - 'payload/globalsign-r46.pem'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    # Explicit modern, disposable GitHub-hosted VM. This is not a Server 2012 R2 test.
+    runs-on: windows-2022
+    timeout-minutes: 20
+    env:
+      ZATCA_DISPOSABLE_LAB: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Parse and validate source
+        shell: powershell
+        run: .\tests\Test-Source.ps1
+      - name: Prepare and verify pinned dependencies
+        shell: powershell
+        run: .\Prepare-Payload.ps1
+      - name: Verify the supplied EXE and install the matching official MSI (lab only)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:ZATCA_DISPOSABLE_LAB -ne '1') { throw 'Disposable hosted runner required' }
+          $exeSignature = Get-AuthenticodeSignature .\payload\OpenSSL-x64-hybridCRT-4.1.1.exe
+          if ($exeSignature.Status -ne 'Valid' -or $exeSignature.SignerCertificate.Subject -notmatch 'OpenSSL Software Services Czech') { throw "OpenSSL EXE signature verification failed: $($exeSignature.Status)" }
+          Write-Host "LAB PASS: OpenSSL EXE publisher signature and pinned SHA256"
+          # The MSI is used only here for the vendor's documented unattended
+          # installation on a disposable VM. Interactive setup still uses the EXE.
+          $msi = Join-Path $env:RUNNER_TEMP 'OpenSSL-x64-hybridCRT-4.1.1.msi'
+          [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/openssl/installer/releases/download/publish/4.1.1-2/OpenSSL-x64-hybridCRT-4.1.1.msi' -OutFile $msi -TimeoutSec 300
+          if ((Get-FileHash $msi -Algorithm SHA256).Hash -ne 'A28D0E3E607BC5BEF0138644E2EA8DB0D5ACD1D7BC0A408341EDE2323B9DAB04') { throw 'OpenSSL MSI digest mismatch' }
+          $sig = Get-AuthenticodeSignature $msi
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'OpenSSL Software Services Czech') { throw "OpenSSL MSI signature verification failed: $($sig.Status)" }
+          $args = '/i "'+$msi+'" /qn /norestart INSTALL_APP=1 INSTALL_SDK=0 INSTALL_FIPS=0 ADJUSTSYSTEMPATHENV=0'
+          $p = Start-Process "$env:SystemRoot\System32\msiexec.exe" -ArgumentList $args -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "MSI installation failed (exit $($p.ExitCode))" }
+          $openssl = Join-Path $env:ProgramFiles 'OpenSSL Library\openssl-4.1\bin\openssl.exe'
+          & $openssl version
+          if ($LASTEXITCODE -ne 0) { throw 'OpenSSL executable did not run' }
+      - name: Test full relay installation, GET, renewal, task restart and removal
+        shell: powershell
+        run: .\Relay.ps1 -Mode Lab
+      - name: Display sanitized management diagnostics if setup fails
+        if: failure()
+        shell: powershell
+        run: |
+          $log = Join-Path $env:ProgramFiles 'ZATCA-TLS-Relay-Auto\logs\manager.log'
+          if (Test-Path $log) { Get-Content $log -Tail 30 }
+          $task = Get-ScheduledTask -TaskName 'ZATCA-TLS-Relay-Auto' -ErrorAction SilentlyContinue
+          if ($task) { $task | Select-Object TaskName,State }

@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCopyright("Copyright (c) 2026 Ahmed Al-Sanaani")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.5.1")]
 [assembly: AssemblyProduct("ZATCA TLS Compatibility Tool")]
-[assembly: AssemblyVersion("1.0.0.4")]
-[assembly: AssemblyFileVersion("1.0.0.4")]
+[assembly: AssemblyVersion("1.0.0.5")]
+[assembly: AssemblyFileVersion("1.0.0.5")]
 
 internal static class Program
 {
@@ -106,7 +106,7 @@ internal sealed class Manager : Form
 {
     private readonly EmbeddedPayload payload;
     private readonly Dictionary<string, Button> buttons = new Dictionary<string, Button>();
-    private readonly Label heading, subtitle, status, expiry, warning, diagnosticTitle, footer;
+    private readonly Label heading, subtitle, credit, status, expiry, warning, diagnosticTitle, footer;
     private readonly Button language, clear, about;
     private readonly RichTextBox log;
     private readonly ProgressBar progress;
@@ -144,9 +144,12 @@ internal sealed class Manager : Form
 
         heading = LabelOf(19, Color.White, true);
         subtitle = LabelOf(11, Color.FromArgb(225, 238, 242), false);
+        credit = LabelOf(10, Color.FromArgb(194, 220, 228), false);
+        credit.Text = "Developed by Ahmed Al-Sanaani";
+        credit.RightToLeft = RightToLeft.No;
         language = MakeButton(Color.FromArgb(54,81,100), Color.White);
         language.FlatAppearance.BorderSize=0;
-        header.Controls.AddRange(new Control[]{heading, subtitle, language});
+        header.Controls.AddRange(new Control[]{heading, subtitle, credit, language});
         language.Click += delegate { arabic = !arabic; Translate(); };
 
         status=LabelOf(15,ink,true); expiry=LabelOf(11,muted,false);
@@ -208,13 +211,14 @@ internal sealed class Manager : Form
             bool stacked=inner < Px(640);
             int langW=Math.Max(Px(110),TextRenderer.MeasureText(language.Text,language.Font).Width+Px(24));
             int titleW=stacked ? inner-2*pad : inner-3*pad-langW;
-            int h1=TextHeight(heading,titleW), h2=TextHeight(subtitle,titleW);
+            int h1=TextHeight(heading,titleW), h2=TextHeight(subtitle,titleW), h3=TextHeight(credit,titleW);
             int langH=ButtonHeight(language,langW);
-            int headerH=stacked ? pad+h1+h2+gap+langH+pad : Math.Max(h1+h2,langH)+2*pad;
+            int headerH=stacked ? pad+h1+h2+h3+gap+langH+pad : Math.Max(h1+h2+h3,langH)+2*pad;
             header.SetBounds(m,y,inner,headerH);
             int titleX=stacked || !arabic ? pad : pad+langW+pad;
             heading.SetBounds(titleX,pad,titleW,h1); subtitle.SetBounds(titleX,pad+h1,titleW,h2);
-            language.SetBounds(stacked ? (arabic ? pad : inner-pad-langW) : (arabic ? pad : inner-pad-langW),stacked ? pad+h1+h2+gap : (headerH-langH)/2,langW,langH);
+            credit.SetBounds(titleX,pad+h1+h2,titleW,h3);
+            language.SetBounds(stacked ? (arabic ? pad : inner-pad-langW) : (arabic ? pad : inner-pad-langW),stacked ? pad+h1+h2+h3+gap : (headerH-langH)/2,langW,langH);
             y+=headerH+gap;
             int statusW=inner-2*pad, statH=TextHeight(status,statusW), expH=TextHeight(expiry,statusW);
             statusCard.SetBounds(m,y,inner,statH+expH+2*pad);
@@ -269,7 +273,8 @@ internal sealed class Manager : Form
         clear.RightToLeft=about.RightToLeft=arabic ? RightToLeft.Yes : RightToLeft.No;
         heading.Text = T("ZATCA TLS Compatibility Tool", "أداة توافق الربط مع هيئة الزكاة");
         Text=heading.Text;
-        subtitle.Text = T("TLS connection compatibility for legacy systems  •  v1.0.0-beta.4", "معالجة مشكلات اتصال TLS للأنظمة القديمة  •  v1.0.0-beta.4");
+        credit.TextAlign=arabic ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
+        subtitle.Text = T("TLS connection compatibility for legacy systems  •  v1.0.0-beta.5", "معالجة مشكلات اتصال TLS للأنظمة القديمة  •  v1.0.0-beta.5");
         language.Text = T("العربية", "English");
         buttons["Install"].Text = T("Install bridge", "تثبيت الربط");
         buttons["Verify"].Text = T("Test connection", "فحص الربط");
@@ -293,7 +298,7 @@ internal sealed class Manager : Form
             title.RightToLeft=arabic?RightToLeft.Yes:RightToLeft.No;
             var details=LabelOf(12,muted,false);
             details.RightToLeft=arabic?RightToLeft.Yes:RightToLeft.No;
-            details.Text=T("Developer: Ahmed Al-Sanaani\r\nVersion: 1.0.0-beta.4 • MIT • Independent project","المطور: أحمد الصنعاني\r\nالإصدار: 1.0.0-beta.4 • MIT • مشروع مستقل");
+            details.Text=T("Developer: Ahmed Al-Sanaani\r\nVersion: 1.0.0-beta.5 • MIT • Independent project","المطور: أحمد الصنعاني\r\nالإصدار: 1.0.0-beta.5 • MIT • مشروع مستقل");
             var link=new LinkLabel { Font=new Font("Tahoma",11),Text=T("Project source and support on GitHub","الكود المصدري والدعم على GitHub"),TextAlign=ContentAlignment.MiddleCenter };
             link.LinkClicked+=delegate { try { Process.Start("https://github.com/alsnaani/zatca-legacy-tls-bridge"); } catch(Exception ex) { MessageBox.Show(dialog,ex.Message); } };
             var close=MakeButton(Color.White,ink); close.Text=T("Close","إغلاق"); close.DialogResult=DialogResult.OK;
@@ -386,7 +391,7 @@ internal sealed class Manager : Form
         // Simulate common display-scale factors using equivalent scaled fonts.
         selfTesting=true;
         CreateControl();
-        var allLabels=new[]{heading,subtitle,status,expiry,warning,diagnosticTitle,footer};
+        var allLabels=new[]{heading,subtitle,credit,status,expiry,warning,diagnosticTitle,footer};
         var allButtons=new List<Button>(buttons.Values){language,clear,about};
         var texts=new List<Control>(allLabels); texts.AddRange(allButtons);
         var originalFonts=new Dictionary<Control,Font>();
@@ -411,6 +416,7 @@ internal sealed class Manager : Form
                         }
                         if(log.Height<Px(152) || !canvas.ClientRectangle.Contains(log.Bounds))throw new Exception("Diagnostic pane clipped.");
                         if(arabic && (heading.RightToLeft!=RightToLeft.Yes || log.RightToLeft!=RightToLeft.No))throw new Exception("RTL test failed.");
+                        if(credit.Text!="Developed by Ahmed Al-Sanaani" || credit.RightToLeft!=RightToLeft.No)throw new Exception("Developer attribution must remain in English.");
                     }
                 }
             }

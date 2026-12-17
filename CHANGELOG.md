@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0-beta.5
+
+- Display “Developed by Ahmed Al-Sanaani” in the header of both Arabic and English interfaces.
+- Preserve the beta.4 design, runtime, configuration, local certificate and startup task.
+
+
 ## 1.0.0-beta.4
 
 - Adopt the maintainer-approved display name ZATCA TLS Compatibility Tool / أداة توافق الربط مع هيئة الزكاة.

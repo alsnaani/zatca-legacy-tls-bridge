@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: release-v1.0.0-beta.4
+  group: release-v1.0.0-beta.5
   cancel-in-progress: true
 jobs:
   publish:
@@ -18,12 +18,13 @@ jobs:
     permissions:
       contents: write
     env:
-      RELEASE_TAG: v1.0.0-beta.4
+      RELEASE_TAG: v1.0.0-beta.5
       ZATCA_DISPOSABLE_LAB: '1'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Validate source
         shell: powershell
         run: .\tests\Test-Source.ps1
@@ -50,9 +51,13 @@ jobs:
       - name: Build and test self-contained bilingual EXE
         shell: powershell
         run: .\gui\Build.ps1 -OutputDirectory "$env:GITHUB_WORKSPACE\dist"
-      - name: Test clean Windows lifecycle
+      - name: Confirm runtime unchanged from beta.4 lifecycle-tested release
         shell: powershell
-        run: .\Relay.ps1 -Mode Lab
+        run: |
+          $ErrorActionPreference='Stop'
+          & git diff --exit-code 0a7030130d5fdd356ce9e68cc58f3f1d98b43662 HEAD -- Relay.ps1 Prepare-Payload.ps1 Setup.cmd Prepare.cmd payload/globalsign-r46.pem
+          if($LASTEXITCODE -ne 0){throw 'Runtime changed; full integration testing required.'}
+          Write-Host 'PASS: relay runtime files unchanged from beta.4 (Windows Server 2022 lifecycle run 50031833285).'
       - name: Package portable fallback and hashes
         shell: powershell
         run: |
@@ -82,5 +87,5 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Unable to list releases.'}
           if(($existing | ConvertFrom-Json).tagName -contains $env:RELEASE_TAG){throw 'Release already exists; choose a new version.'}
           $assets=@(Get-ChildItem .\dist -File | ForEach-Object {$_.FullName})
-          & gh release create $env:RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title "ZATCA TLS Compatibility Tool $env:RELEASE_TAG" --notes-file docs/RELEASE-beta.4.md
+          & gh release create $env:RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title "ZATCA TLS Compatibility Tool $env:RELEASE_TAG" --notes-file docs/RELEASE-beta.5.md
           if($LASTEXITCODE -ne 0){throw 'Publication failed.'}

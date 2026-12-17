@@ -6,7 +6,7 @@ The beta uses the exact versions from the maintainer's reported successful manua
 | --- | --- | --- |
 | Nginx Windows ZIP | [nginx-1.31.11.zip](https://nginx.org/download/nginx-1.31.11.zip) | `1913c83d49159b2624106da6337095d34d835056ce585b91dd3aa76178f16538` |
 | Nginx EXE inside ZIP | `nginx-1.31.11/nginx.exe` | `c83bcbc9b1d22f371dc6a24c0ed2b93386487f3d998419418bc9f39d441ffece` |
-| OpenSSL Windows installer | [OpenSSL-x64-hybridCRT-4.1.1.exe](https://github.com/openssl/installer/releases/download/publish/4.1.1-2/OpenSSL-x64-hybridCRT-4.1.1.exe) | `7be43a6abbc94f09221ca7833e01006f4393a630ebbc021cb4972c2667312140` |
+| OpenSSL Windows installer | [OpenSSL-x64-hybridCRT-4.1.1.msi](https://github.com/openssl/installer/releases/download/publish/4.1.1-2/OpenSSL-x64-hybridCRT-4.1.1.msi) | `a28d0e3e607bc5bef0138644e2ea8db0d5acd1d7bc0a408341ede2323b9dab04` |
 | GlobalSign Root R46, DER fingerprint | [GlobalSign root certificate repository](https://support.globalsign.com/ca-certificates/root-certificates/globalsign-root-certificates) | `4fa3126d8d3a11d1c4855a4f807cbad6cf919d3a5a88b03bea2c6372d93c40c9` |
 | Bundled public R46 PEM bytes | `payload/globalsign-r46.pem` | `dcc1a6246e13880ca5b73ef547e082dd0401e4d8837b6d211be82f7be791ac65` |
 
@@ -17,11 +17,11 @@ The OpenSSL installer digest matches the publisher's [release metadata](https://
 Run `Prepare.cmd` from the extracted source directory on a supported Windows computer. Alternatively, download the two exact packages independently, verify their signatures and hashes, then run in PowerShell (no administrator rights required):
 
 ```powershell
-.\Prepare-Payload.ps1 -NginxZip "C:\Downloads\nginx-1.31.11.zip" -OpenSSLInstaller "C:\Downloads\OpenSSL-x64-hybridCRT-4.1.1.exe"
+.\Prepare-Payload.ps1 -NginxZip "C:\Downloads\nginx-1.31.11.zip" -OpenSSLInstaller "C:\Downloads\OpenSSL-x64-hybridCRT-4.1.1.msi"
 ```
 
 The script extracts fixed entries only, including the original Nginx library license notices. It checks hashes before and after preparation. Transfer the entire prepared directory to the server through an authorized secure channel. Keep the extraction directory restricted to administrators before starting privileged setup.
 
-OpenSSL is installed only if the expected vendor product is not installed. Its installer must have a valid Authenticode signature and the expected publisher identity. The relay uses a protected copy of the vendor binary directory. If the legacy OS cannot validate the publisher, the installer must not execute it; repair the official trust chain or use a supported host. Do not import arbitrary roots to force a signature to pass.
+If OpenSSL is already installed in the expected vendor path, setup verifies and copies its signed executable and libraries. Otherwise it verifies the official MSI, creates an administrative image inside the protected relay directory, copies the signed CLI and DLLs, then removes the temporary package/image. It does not install OpenSSL globally, modify PATH, install a FIPS provider, or claim FIPS validation. The MSI and binaries must have a valid Authenticode signature and expected publisher identity. If the legacy OS cannot validate the publisher, setup stops; do not import arbitrary roots to force a signature to pass. The original EXE-based bundle was superseded by this MSI extraction approach after the vendor's unattended installer failed at its fipsinstall custom action in the lab.
 
 New vendor versions, roots or hashes require code review, compatibility checks and a new release. No automatic upgrade to unpinned executables is implemented.

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — lab improvements
+
+- GitHub-hosted Windows Server 2022 integration tested the actual relay installation, real non-mutating ZATCA HTTPS GET (405), SYSTEM supervisor, local TLS renewal, task stop/start and uninstall.
+- Official unattended OpenSSL MSI installation failed during the vendor fipsinstall custom action (1603 / 1722). Signed administrative extraction worked; setup now stages the required signed CLI locally rather than a global vendor installation.
+- Added independent Nginx smoke workflow on an isolated loopback port.
+- Actual Windows Server 2012 R2 and OS reboot remain untested.
+
 ## 1.0.0-beta.1 — 2026-12-17
 
 Initial public source preview:

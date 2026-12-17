@@ -9,7 +9,7 @@
 [العربية](README.ar.md) · [Installation](#quick-start) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Security](SECURITY.md) · [Validation](docs/VALIDATION.md) · [Release guide](docs/RELEASING.md)
 
 > [!WARNING]
-> **Beta, independent community project.** The manually configured bridge worked in the maintainer's reported environment. The automated installer, restart supervision and certificate rotation still require a test on Windows Server 2012 R2. This is not official ZATCA software, is not a native Schannel update, and does not make an end-of-support operating system secure. Migrate to a supported OS when possible.
+> **Beta, independent community project.** The manually configured bridge worked in the maintainer's reported environment. The automated relay lifecycle passed on a GitHub-hosted Windows Server 2022 VM; validation on Windows Server 2012 R2 is still required. This is not official ZATCA software, is not a native Schannel update, and does not make an end-of-support operating system secure. Migrate to a supported OS when possible.
 
 ## Why this exists
 
@@ -43,7 +43,7 @@ flowchart LR
 
 1. Download the [source ZIP](https://github.com/alsnaani/zatca-legacy-tls-bridge/archive/refs/heads/main.zip) and extract every file into a folder accessible only to the administrator.
 2. Double-click **Setup.cmd**. It prepares the pinned Nginx and OpenSSL packages from their official HTTPS download locations if needed, then requests administrator elevation.
-3. Review the local certificate trust and hosts-file change, enter `Y` to consent, and finish the vendor OpenSSL installation prompts if it is not already installed.
+3. Review the local certificate trust and hosts-file change, then enter `Y` to consent. If OpenSSL is absent, setup verifies the official MSI and stages its signed CLI from an administrative image in the protected relay directory (no global PATH or FIPS installation).
 4. Wait for the result. A successful setup probe reports `PASS` and the expected **HTTP 405** to a diagnostic GET request.
 5. Check one real invoice using your ERP's normal workflow, then verify the startup task and behavior after a scheduled server reboot. A GET 405 does **not** prove successful invoice reporting or clearance.
 
@@ -105,6 +105,6 @@ Issues and pull requests are welcome, especially **sanitized testing reports on 
 
 ## License and credits
 
-Original project code and documentation: [MIT](LICENSE), copyright Ahmed Mohammed Ali Al-sanaani. Nginx, OpenSSL and the public CA certificate have their own licensing and provenance; see [third-party notices](THIRD_PARTY_NOTICES.md).
+Original project code and documentation: [MIT](LICENSE), copyright Ahmed Mohammed Ali Al-sanaani. Nginx, the official OpenSSL MSI and the public CA certificate have their own licensing and provenance; see [third-party notices](THIRD_PARTY_NOTICES.md).
 
 Built as an independent community workaround for engineers supporting legacy Saudi e-invoicing installations. No affiliation, endorsement or certification from ZATCA, Microsoft, Nginx or OpenSSL is implied.

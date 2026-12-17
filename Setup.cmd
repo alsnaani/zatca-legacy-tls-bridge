@@ -7,7 +7,7 @@ if not exist "%ZATCA_SCRIPT%" (echo Extract ALL files from the ZIP first.& pause
 REM Prepare on a modern computer first if the legacy server cannot download.
 if exist "%ProgramFiles%\ZATCA-TLS-Relay-Auto\state.json" goto run
 if defined ProgramW6432 if exist "%ProgramW6432%\ZATCA-TLS-Relay-Auto\state.json" goto run
-if exist "%~dp0payload\nginx.exe" if exist "%~dp0payload\OpenSSL-x64-hybridCRT-4.1.1.exe" if exist "%~dp0licenses\LICENSE" goto run
+if exist "%~dp0payload\nginx.exe" if exist "%~dp0payload\OpenSSL-x64-hybridCRT-4.1.1.msi" if exist "%~dp0licenses\LICENSE" goto run
 echo Preparing pinned dependencies from their official download URLs...
 "%ZATCA_PS%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0Prepare-Payload.ps1"
 if errorlevel 1 (echo Preparation failed. See README for offline preparation.& pause & exit /b 1)

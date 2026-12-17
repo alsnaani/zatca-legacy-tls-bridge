@@ -9,7 +9,7 @@ $downloads=Join-Path $base 'downloads'
 $payload=Join-Path $base 'payload'
 $licenses=Join-Path $base 'licenses'
 $nginxHash='1913C83D49159B2624106DA6337095D34D835056CE585B91DD3AA76178F16538'
-$opensslHash='7BE43A6ABBC94F09221CA7833E01006F4393A630EBBC021CB4972C2667312140'
+$opensslHash='A28D0E3E607BC5BEF0138644E2EA8DB0D5ACD1D7BC0A408341EDE2323B9DAB04'
 $nginxExeHash='C83BCBC9B1D22F371DC6A24C0ED2B93386487F3D998419418BC9F39D441FFECE'
 function Ensure-Directory([string]$path){
     if(-not (Test-Path -LiteralPath $path)){New-Item -ItemType Directory -Path $path | Out-Null}
@@ -47,8 +47,8 @@ try{
         Get-PinnedDownload 'https://nginx.org/download/nginx-1.31.11.zip' $NginxZip $nginxHash
     }
     if(-not $OpenSSLInstaller){
-        $OpenSSLInstaller=Join-Path $downloads 'OpenSSL-x64-hybridCRT-4.1.1.exe'
-        Get-PinnedDownload 'https://github.com/openssl/installer/releases/download/publish/4.1.1-2/OpenSSL-x64-hybridCRT-4.1.1.exe' $OpenSSLInstaller $opensslHash
+        $OpenSSLInstaller=Join-Path $downloads 'OpenSSL-x64-hybridCRT-4.1.1.msi'
+        Get-PinnedDownload 'https://github.com/openssl/installer/releases/download/publish/4.1.1-2/OpenSSL-x64-hybridCRT-4.1.1.msi' $OpenSSLInstaller $opensslHash
     }
     Check-Hash $NginxZip $nginxHash
     Check-Hash $OpenSSLInstaller $opensslHash
@@ -72,8 +72,8 @@ try{
         }
     }finally{$archive.Dispose()}
     Check-Hash (Join-Path $payload 'nginx.exe') $nginxExeHash
-    Copy-Safe $OpenSSLInstaller (Join-Path $payload 'OpenSSL-x64-hybridCRT-4.1.1.exe')
-    Check-Hash (Join-Path $payload 'OpenSSL-x64-hybridCRT-4.1.1.exe') $opensslHash
+    Copy-Safe $OpenSSLInstaller (Join-Path $payload 'OpenSSL-x64-hybridCRT-4.1.1.msi')
+    Check-Hash (Join-Path $payload 'OpenSSL-x64-hybridCRT-4.1.1.msi') $opensslHash
     Check-Hash (Join-Path $payload 'globalsign-r46.pem') 'DCC1A6246E13880CA5B73EF547E082DD0401E4D8837B6D211BE82F7BE791AC65'
     Write-Host 'PASS: dependency payload prepared and SHA256-verified. No software was installed.' -ForegroundColor Green
     exit 0

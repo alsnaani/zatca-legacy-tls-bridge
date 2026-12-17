@@ -136,45 +136,60 @@ function Check-VendorPath([string]$p){
     }
 }
 function Install-OpenSSL([string]$src){
-    $p=Resolve-OpenSSL
-    if(-not $p){
-        Say 'OpenSSL is not installed. Opening the included installer; complete its prompts.'
-        $package=Join-Path $Root 'OpenSSL-Installer.exe'
-        Copy-Item -LiteralPath $src -Destination $package
-        Hash $package '7BE43A6ABBC94F09221CA7833E01006F4393A630EBBC021CB4972C2667312140'
-        $sig=Get-AuthenticodeSignature -FilePath $package
-        if($sig.Status -ne 'Valid' -or -not $sig.SignerCertificate -or $sig.SignerCertificate.Subject -notmatch 'OpenSSL Software Services Czech'){
-            throw "OpenSSL installer signature not trusted by this computer ($($sig.Status)). It was NOT executed. Verify and install the vendor package separately, then rerun Setup."
-        }
-        $proc=Start-Process -FilePath $package -Wait -PassThru
-        if($proc.ExitCode -notin @(0,3010,1641)){throw "OpenSSL installer returned $($proc.ExitCode)"}
-        if($proc.ExitCode -ne 0){throw 'Installer requests a restart. Reboot and run Setup again.'}
-        $p=Resolve-OpenSSL
-        if(-not $p){throw 'OpenSSL executable not found under Program Files\OpenSSL Library.'}
-        Remove-Item -LiteralPath $package -Force
-    }
-    # Copy the vendor bin folder into our restricted directory so scheduled renewal
-    # never executes anything from Downloads or C:\ZATCA.
-    $bin=Split-Path -Parent $p
-    Check-VendorPath (Split-Path -Parent (Split-Path -Parent $bin))
-    Check-VendorPath (Split-Path -Parent $bin)
-    Check-VendorPath $bin
-    New-Item -ItemType Directory -Path (Join-Path $Root 'openssl-bin') | Out-Null
-    foreach($f in Get-ChildItem -LiteralPath $bin -Force -File){
-        Check-VendorPath $f.FullName
-        if($f.Extension -in @('.exe','.dll')){
-            $signature=Get-AuthenticodeSignature -FilePath $f.FullName
-            if($signature.Status -ne 'Valid' -or -not $signature.SignerCertificate -or $signature.SignerCertificate.Subject -notmatch 'OpenSSL Software Services Czech'){
-                throw "Installed OpenSSL binary is not trusted: $($f.Name). Install the official signed package."
+    # Use an independently verified, official administrative MSI image when
+    # OpenSSL is absent; the tool only needs a local CLI for leaf generation.
+    # This avoids vendor silent-install custom actions (including fipsinstall),
+    # and does not claim FIPS validation or change the global PATH.
+    $p=if($Mode -eq 'Lab'){$null}else{Resolve-OpenSSL}
+    $stage=$null; $package=$null
+    try {
+        if(-not $p){
+            Say 'Preparing the signed OpenSSL CLI in the protected relay directory.'
+            $package=Join-Path $Root 'OpenSSL-Installer.msi'
+            Copy-Item -LiteralPath $src -Destination $package
+            Hash $package 'A28D0E3E607BC5BEF0138644E2EA8DB0D5ACD1D7BC0A408341EDE2323B9DAB04'
+            $sig=Get-AuthenticodeSignature -FilePath $package
+            if($sig.Status -ne 'Valid' -or -not $sig.SignerCertificate -or $sig.SignerCertificate.Subject -notmatch 'OpenSSL Software Services Czech'){
+                throw "OpenSSL MSI signature not trusted by this computer ($($sig.Status)). It was NOT extracted. Verify the official publisher trust chain before retrying."
             }
-            Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $Root 'openssl-bin')
+            $stage=Join-Path $Root 'openssl-admin-image'
+            New-Item -ItemType Directory -Path $stage | Out-Null
+            $msiLog=Join-Path $Root 'logs\openssl-admin.log'
+            $argsText='/a "'+$package+'" /qn TARGETDIR="'+$stage+'" /L*v "'+$msiLog+'"'
+            $proc=Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList $argsText -Wait -PassThru
+            if($proc.ExitCode -ne 0){
+                if(Test-Path $msiLog){Select-String -Path $msiLog -Pattern 'Return value 3|Error [0-9]{4}' -Context 2,2 | Select-Object -Last 4 | Out-String | Write-Host}
+                throw "OpenSSL MSI administrative extraction failed (exit $($proc.ExitCode)). No package custom installation was requested."
+            }
+            $candidates=@(Get-ChildItem -LiteralPath $stage -Filter openssl.exe -Recurse -File)
+            if($candidates.Count -ne 1){throw 'Expected exactly one OpenSSL executable in official administrative image'}
+            $p=$candidates[0].FullName
+        }else{Say 'Using an existing signed OpenSSL vendor installation.'}
+        $bin=Split-Path -Parent $p
+        Check-VendorPath (Split-Path -Parent (Split-Path -Parent $bin))
+        Check-VendorPath (Split-Path -Parent $bin)
+        Check-VendorPath $bin
+        New-Item -ItemType Directory -Path (Join-Path $Root 'openssl-bin') | Out-Null
+        foreach($f in Get-ChildItem -LiteralPath $bin -Force -File){
+            Check-VendorPath $f.FullName
+            if($f.Extension -in @('.exe','.dll')){
+                $signature=Get-AuthenticodeSignature -FilePath $f.FullName
+                if($signature.Status -ne 'Valid' -or -not $signature.SignerCertificate -or $signature.SignerCertificate.Subject -notmatch 'OpenSSL Software Services Czech'){
+                    throw "OpenSSL binary is not trusted: $($f.Name). Use the official signed package."
+                }
+                $target=Join-Path (Join-Path $Root 'openssl-bin') $f.Name
+                Copy-Item -LiteralPath $f.FullName -Destination $target
+                if((Get-FileHash $f.FullName -Algorithm SHA256).Hash -ne (Get-FileHash $target -Algorithm SHA256).Hash){throw 'OpenSSL protected copy integrity failure'}
+            }
         }
-        elseif($f.Extension -in @('.cnf','.conf')){Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $Root 'openssl-bin')}
+        [IO.File]::WriteAllText((Join-Path $Root 'conf\openssl.cnf'),"[req]`n[dn]`n",$Utf8)
+        $v=SSL-Run @('version')
+        if(($v | Out-String) -notmatch 'OpenSSL\s+[34]\.'){throw 'OpenSSL 3.x or 4.x is required.'}
+        Say (($v | Out-String).Trim())
+    }finally{
+        if($stage -and (Test-Path $stage)){Remove-Item -LiteralPath $stage -Recurse -Force}
+        if($package -and (Test-Path $package)){Remove-Item -LiteralPath $package -Force}
     }
-    [IO.File]::WriteAllText((Join-Path $Root 'conf\openssl.cnf'),"[req]`n[dn]`n",$Utf8)
-    $v=SSL-Run @('version')
-    if(($v | Out-String) -notmatch 'OpenSSL\s+[34]\.'){throw 'OpenSSL 3.x or 4.x is required.'}
-    Say (($v | Out-String).Trim())
 }
 function Resolver {
     $routes=@(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object RouteMetric)
@@ -510,7 +525,7 @@ function Install {
     $src=Join-Path $PSScriptRoot 'payload'
     Hash (Join-Path $src 'nginx.exe') 'C83BCBC9B1D22F371DC6A24C0ED2B93386487F3D998419418BC9F39D441FFECE'
     Hash (Join-Path $src 'globalsign-r46.pem') 'DCC1A6246E13880CA5B73EF547E082DD0401E4D8837B6D211BE82F7BE791AC65'
-    Hash (Join-Path $src 'OpenSSL-x64-hybridCRT-4.1.1.exe') '7BE43A6ABBC94F09221CA7833E01006F4393A630EBBC021CB4972C2667312140'
+    Hash (Join-Path $src 'OpenSSL-x64-hybridCRT-4.1.1.msi') 'A28D0E3E607BC5BEF0138644E2EA8DB0D5ACD1D7BC0A408341EDE2323B9DAB04'
     $new=$null;$made=$false;$registered=$false;$hostAdded=$false
     try{
         Protect-Root; $made=$true
@@ -519,7 +534,7 @@ function Install {
         Copy-Item -LiteralPath (Join-Path $src 'globalsign-r46.pem') -Destination (Join-Path $Root 'private\globalsign-r46.pem')
         Copy-Item -LiteralPath $PSCommandPath -Destination (Join-Path $Root 'Relay.ps1')
         Copy-Item -Path (Join-Path $PSScriptRoot 'licenses\*') -Destination (Join-Path $Root 'licenses')
-        Install-OpenSSL (Join-Path $src 'OpenSSL-x64-hybridCRT-4.1.1.exe')
+        Install-OpenSSL (Join-Path $src 'OpenSSL-x64-hybridCRT-4.1.1.msi')
         Check-CA
         Copy-Item -LiteralPath $HostsFile -Destination (Join-Path $Root 'private\hosts.original')
         $new=Make-Cert

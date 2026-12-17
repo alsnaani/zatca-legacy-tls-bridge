@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0-beta.4
+
+- Adopt the maintainer-approved display name ZATCA TLS Compatibility Tool / أداة توافق الربط مع هيئة الزكاة.
+- Preserve the validated visual layout, author credit, installed relay path, scheduled task, TLS configuration and existing repository URL.
+- Publish preview images only when CI produces distinct, nonblank renderings.
+
+
 ## 1.0.0-beta.3
 
 - Fix clipped text and controls with measured font-aware layout and scrollable adaptive content.

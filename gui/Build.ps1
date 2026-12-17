@@ -18,7 +18,7 @@ try{
     foreach($name in @('Relay.ps1','payload','licenses')){Copy-Item -LiteralPath (Join-Path $root $name) -Destination $stage -Recurse}
     $zip=Join-Path $work 'EmbeddedPayload.zip'
     Compress-Archive -Path "$stage\*" -DestinationPath $zip -CompressionLevel Optimal
-    $exe=Join-Path $OutputDirectory 'ZATCA-Legacy-TLS-Bridge.exe'
+    $exe=Join-Path $OutputDirectory 'ZATCA-TLS-Compatibility-Tool.exe'
     $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
     $refsArgs=@('mscorlib','System','System.Core','System.Windows.Forms','System.Drawing','System.IO.Compression') | ForEach-Object { "/reference:$(Join-Path $ref ($_.ToString()+'.dll'))" }
     $arguments=@('/noconfig','/nostdlib+','/target:winexe','/platform:x64','/optimize+','/codepage:65001',"/win32manifest:$(Join-Path $PSScriptRoot 'app.manifest')","/resource:$zip,ZatcaPayload","/out:$exe")+$refsArgs+@((Join-Path $PSScriptRoot 'Program.cs'))
@@ -27,5 +27,11 @@ try{
     $env:ZATCA_GUI_PREVIEW_DIR=$OutputDirectory
     $run=Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru
     if($run.ExitCode -ne 0){if(Test-Path (Join-Path $OutputDirectory 'layout-test-error.txt')){Get-Content (Join-Path $OutputDirectory 'layout-test-error.txt')};throw 'GUI layout test failed.'}
+    $ar=Join-Path $OutputDirectory 'UI-preview-ar.png'
+    $en=Join-Path $OutputDirectory 'UI-preview-en.png'
+    if((-not (Test-Path $ar)) -or (-not (Test-Path $en)) -or ((Get-FileHash $ar).Hash -eq (Get-FileHash $en).Hash)){
+        Remove-Item $ar,$en -Force -ErrorAction SilentlyContinue
+        Write-Host 'Optional preview screenshots unavailable; removed unverified preview files.'
+    }
     Write-Host 'PASS: x64 WinForms build against .NET Framework 4.5.1; 120 language, scaling, viewport and status layout cases; embedded payload and read-only status.'
 }finally{Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue}

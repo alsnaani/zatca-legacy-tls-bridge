@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: release-v1.0.0-beta.3
+  group: release-v1.0.0-beta.4
   cancel-in-progress: true
 jobs:
   publish:
@@ -18,7 +18,7 @@ jobs:
     permissions:
       contents: write
     env:
-      RELEASE_TAG: v1.0.0-beta.3
+      RELEASE_TAG: v1.0.0-beta.4
       ZATCA_DISPOSABLE_LAB: '1'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -62,12 +62,12 @@ jobs:
           foreach($name in @('Setup.cmd','Prepare.cmd','Prepare-Payload.ps1','Relay.ps1','README.md','README.ar.md','LICENSE','SECURITY.md','THIRD_PARTY_NOTICES.md','CHANGELOG.md','gui','docs','payload','licenses')){
             Copy-Item -LiteralPath $name -Destination $stage -Recurse
           }
-          Copy-Item .\dist\ZATCA-Legacy-TLS-Bridge.exe $stage
-          $zip=Join-Path "$env:GITHUB_WORKSPACE\dist" "ZATCA-Legacy-TLS-Bridge-$env:RELEASE_TAG-win-x64.zip"
+          Copy-Item .\dist\ZATCA-TLS-Compatibility-Tool.exe $stage
+          $zip=Join-Path "$env:GITHUB_WORKSPACE\dist" "ZATCA-TLS-Compatibility-Tool-$env:RELEASE_TAG-win-x64.zip"
           Compress-Archive -Path "$stage\*" -DestinationPath $zip -CompressionLevel Optimal
           $check=Join-Path $env:RUNNER_TEMP 'zatca-release-gui-check'
           Expand-Archive -LiteralPath $zip -DestinationPath $check
-          foreach($file in @('ZATCA-Legacy-TLS-Bridge.exe','Relay.ps1','payload\nginx.exe','payload\OpenSSL-x64-hybridCRT-4.1.1.msi','payload\globalsign-r46.pem','LICENSE','licenses\OpenSSL-Windows-installer-license.rtf')){
+          foreach($file in @('ZATCA-TLS-Compatibility-Tool.exe','Relay.ps1','payload\nginx.exe','payload\OpenSSL-x64-hybridCRT-4.1.1.msi','payload\globalsign-r46.pem','LICENSE','licenses\OpenSSL-Windows-installer-license.rtf')){
             if((Get-FileHash (Join-Path $stage $file)).Hash -ne (Get-FileHash (Join-Path $check $file)).Hash){throw "Archive verification failed: $file"}
           }
           if(Get-ChildItem $check -Recurse -File | Where-Object {$_.Extension -in @('.key','.pfx','.p12') -or $_.Name -eq 'state.json'}){throw 'Unexpected secrets/state in archive.'}
@@ -82,5 +82,5 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Unable to list releases.'}
           if(($existing | ConvertFrom-Json).tagName -contains $env:RELEASE_TAG){throw 'Release already exists; choose a new version.'}
           $assets=@(Get-ChildItem .\dist -File | ForEach-Object {$_.FullName})
-          & gh release create $env:RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title "ZATCA Legacy TLS Bridge $env:RELEASE_TAG - Readable bilingual GUI" --notes-file docs/RELEASE-beta.3.md
+          & gh release create $env:RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title "ZATCA TLS Compatibility Tool $env:RELEASE_TAG" --notes-file docs/RELEASE-beta.4.md
           if($LASTEXITCODE -ne 0){throw 'Publication failed.'}

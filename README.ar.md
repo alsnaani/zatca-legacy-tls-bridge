@@ -1,8 +1,8 @@
 <div dir="rtl">
 
-# جسر التشفير للأنظمة القديمة — ZATCA Legacy TLS Bridge
+# أداة توافق الربط مع هيئة الزكاة — ZATCA TLS Compatibility Tool
 
-**الواجهة الرسومية التجريبية:** [تحميل EXE بالعربية والإنجليزية](https://github.com/alsnaani/zatca-legacy-tls-bridge/releases/tag/v1.0.0-beta.3) (64-bit، ‎.NET Framework 4.5.1، واجهة Windows الرسومية). لا تحتاج لفك الضغط أو تنزيل المكتبات. الملف غير موقع رقمياً؛ تحقق من SHA-256. الاختبار الفعلي على Server 2012 R2 ما زال مطلوباً.
+**الواجهة الرسومية التجريبية:** [تحميل EXE بالعربية والإنجليزية](https://github.com/alsnaani/zatca-legacy-tls-bridge/releases/tag/v1.0.0-beta.4) (64-bit، ‎.NET Framework 4.5.1، واجهة Windows الرسومية). لا تحتاج لفك الضغط أو تنزيل المكتبات. الملف غير موقع رقمياً؛ تحقق من SHA-256. الاختبار الفعلي على Server 2012 R2 ما زال مطلوباً.
 
 [English](README.md) · [التثبيت](#التثبيت) · [الأمان](SECURITY.md) · [استكشاف الأخطاء](docs/TROUBLESHOOTING.md)
 

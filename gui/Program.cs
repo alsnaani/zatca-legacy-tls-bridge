@@ -12,14 +12,14 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("ZATCA Legacy TLS Bridge")]
+[assembly: AssemblyTitle("ZATCA TLS Compatibility Tool")]
 [assembly: AssemblyDescription("Independent local TLS compatibility bridge manager")]
 [assembly: AssemblyCompany("Ahmed Al-Sanaani")]
 [assembly: AssemblyCopyright("Copyright (c) 2026 Ahmed Al-Sanaani")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.5.1")]
-[assembly: AssemblyProduct("ZATCA Legacy TLS Bridge")]
-[assembly: AssemblyVersion("1.0.0.3")]
-[assembly: AssemblyFileVersion("1.0.0.3")]
+[assembly: AssemblyProduct("ZATCA TLS Compatibility Tool")]
+[assembly: AssemblyVersion("1.0.0.4")]
+[assembly: AssemblyFileVersion("1.0.0.4")]
 
 internal static class Program
 {
@@ -48,7 +48,7 @@ internal static class Program
                     try{File.WriteAllText(Path.Combine(dir,"layout-test-error.txt"),ex.ToString());}catch{}
                 return 1;
             }
-            MessageBox.Show(ex.Message, "ZATCA Legacy TLS Bridge", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(ex.Message, "ZATCA TLS Compatibility Tool", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
     }
@@ -114,6 +114,7 @@ internal sealed class Manager : Form
     private readonly string[] actions = {"Install", "Verify", "Status", "Repair", "Renew", "Remove"};
     private float scale, nativeScale;
     private bool layingOut;
+    private bool selfTesting;
     private bool arabic = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar";
     private bool busy;
     private string state = "Unknown", expires = "";
@@ -128,7 +129,7 @@ internal sealed class Manager : Form
         using (Graphics g = CreateGraphics()) nativeScale = Math.Max(1f, g.DpiX / 96f);
         scale = nativeScale;
         Font = new Font("Tahoma", 12);
-        Text = "ZATCA Legacy TLS Bridge";
+        Text = "ZATCA TLS Compatibility Tool";
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(239, 244, 246);
         MinimumSize = new Size(Px(440), Px(340));
@@ -171,7 +172,7 @@ internal sealed class Manager : Form
         canvas.Controls.AddRange(new Control[]{diagnosticTitle,clear,log,progress,footer,about});
         viewport.Resize += delegate { LayoutContent(); };
         Translate();
-        Shown += async delegate { await Perform("Status"); };
+        Shown += async delegate { if(!selfTesting) await Perform("Status"); };
         FormClosing += delegate(object sender, FormClosingEventArgs e) { if (busy) { e.Cancel = true; MessageBox.Show(this, T("Please wait for the operation to finish.", "يرجى الانتظار حتى تنتهي العملية.")); } };
     }
 
@@ -266,8 +267,9 @@ internal sealed class Manager : Form
         }
         foreach(var b in buttons.Values) b.RightToLeft=arabic ? RightToLeft.Yes : RightToLeft.No;
         clear.RightToLeft=about.RightToLeft=arabic ? RightToLeft.Yes : RightToLeft.No;
-        heading.Text = T("ZATCA Legacy TLS Bridge", "جسر تشفير الفوترة الإلكترونية");
-        subtitle.Text = T("Independent compatibility tool  •  v1.0.0-beta.3", "أداة توافق مستقلة  •  v1.0.0-beta.3");
+        heading.Text = T("ZATCA TLS Compatibility Tool", "أداة توافق الربط مع هيئة الزكاة");
+        Text=heading.Text;
+        subtitle.Text = T("TLS connection compatibility for legacy systems  •  v1.0.0-beta.4", "معالجة مشكلات اتصال TLS للأنظمة القديمة  •  v1.0.0-beta.4");
         language.Text = T("العربية", "English");
         buttons["Install"].Text = T("Install bridge", "تثبيت الربط");
         buttons["Verify"].Text = T("Test connection", "فحص الربط");
@@ -287,10 +289,11 @@ internal sealed class Manager : Form
     {
         using (var dialog = new Form { Text=T("About this project","حول المشروع"),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,AutoScaleMode=AutoScaleMode.None,Font=Font }) {
             int w=Px(520),m=Px(18), y=m;
-            var title=LabelOf(16,ink,true); title.Text="ZATCA Legacy TLS Bridge";
+            var title=LabelOf(16,ink,true); title.Text=T("ZATCA TLS Compatibility Tool","أداة توافق الربط مع هيئة الزكاة");
+            title.RightToLeft=arabic?RightToLeft.Yes:RightToLeft.No;
             var details=LabelOf(12,muted,false);
             details.RightToLeft=arabic?RightToLeft.Yes:RightToLeft.No;
-            details.Text=T("Developer: Ahmed Al-Sanaani\r\nVersion: 1.0.0-beta.3 • MIT • Independent project","المطور: أحمد الصنعاني\r\nالإصدار: 1.0.0-beta.3 • MIT • مشروع مستقل");
+            details.Text=T("Developer: Ahmed Al-Sanaani\r\nVersion: 1.0.0-beta.4 • MIT • Independent project","المطور: أحمد الصنعاني\r\nالإصدار: 1.0.0-beta.4 • MIT • مشروع مستقل");
             var link=new LinkLabel { Font=new Font("Tahoma",11),Text=T("Project source and support on GitHub","الكود المصدري والدعم على GitHub"),TextAlign=ContentAlignment.MiddleCenter };
             link.LinkClicked+=delegate { try { Process.Start("https://github.com/alsnaani/zatca-legacy-tls-bridge"); } catch(Exception ex) { MessageBox.Show(dialog,ex.Message); } };
             var close=MakeButton(Color.White,ink); close.Text=T("Close","إغلاق"); close.DialogResult=DialogResult.OK;
@@ -381,6 +384,7 @@ internal sealed class Manager : Form
     {
         // Test actual text metrics and bounds, not only the presence of controls.
         // Simulate common display-scale factors using equivalent scaled fonts.
+        selfTesting=true;
         CreateControl();
         var allLabels=new[]{heading,subtitle,status,expiry,warning,diagnosticTitle,footer};
         var allButtons=new List<Button>(buttons.Values){language,clear,about};
@@ -416,15 +420,24 @@ internal sealed class Manager : Form
         scale=nativeScale;foreach(Control c in texts)c.Font=originalFonts[c];
         ClientSize=new Size(Px(920),Px(800));state="Absent";expires="";
         string preview=Environment.GetEnvironmentVariable("ZATCA_GUI_PREVIEW_DIR");
+        bool generatePreviews=Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true" && Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted" && !String.IsNullOrEmpty(preview);
+        if(generatePreviews) { try { Show(); Application.DoEvents(); } catch { generatePreviews=false; } }
         foreach(bool rtl in new[]{false,true}) {
             arabic=rtl;Translate();LayoutContent();
-            if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true" && Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted" && !String.IsNullOrEmpty(preview)) {
-                using(var bitmap=new Bitmap(canvas.Width,canvas.Height)){
-                    canvas.DrawToBitmap(bitmap,new Rectangle(0,0,canvas.Width,canvas.Height));
-                    bitmap.Save(Path.Combine(preview,rtl?"UI-preview-ar.png":"UI-preview-en.png"),System.Drawing.Imaging.ImageFormat.Png);
-                }
+            if(generatePreviews) {
+                try {
+                    canvas.Refresh();Application.DoEvents();
+                    using(var bitmap=new Bitmap(canvas.Width,canvas.Height)){
+                        canvas.DrawToBitmap(bitmap,new Rectangle(0,0,canvas.Width,canvas.Height));
+                        var colors=new HashSet<int>();
+                        for(int x=0;x<bitmap.Width;x+=3)for(int y=0;y<bitmap.Height;y+=3)colors.Add(bitmap.GetPixel(x,y).ToArgb());
+                        // Do not publish blank/unrendered previews from a headless runner.
+                        if(colors.Count>=25)bitmap.Save(Path.Combine(preview,rtl?"UI-preview-ar.png":"UI-preview-en.png"),System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                }catch{/* Rendering previews is optional; the real layout assertions above are mandatory. */}
             }
         }
+        if(generatePreviews) { try{Hide();}catch{} }
         if(Run("Status").ExitCode!=0) throw new Exception("Read-only status test failed.");
     }
 }

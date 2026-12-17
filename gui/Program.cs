@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -171,9 +171,9 @@ internal sealed class Manager : Form
         clear=MakeButton(Color.White,ink);
         copyDetails=MakeButton(Color.White,green);
         log = new RichTextBox { ReadOnly=true, BackColor=Color.White, ForeColor=ink, Font=new Font("Tahoma",11), BorderStyle=BorderStyle.FixedSingle, DetectUrls=false, RightToLeft=RightToLeft.No, WordWrap=true };
-        clear.Click += delegate { log.Clear(); };
+        clear.Click += delegate { log.Clear(); UpdateCopyState(); };
         copyDetails.Click += delegate { CopyDiagnosticDetails(); };
-        log.TextChanged += delegate { copyDetails.Enabled=log.TextLength>0; };
+        log.TextChanged += delegate { UpdateCopyState(); };
         copyDetails.Enabled=false;
         progress = new ProgressBar { Style=ProgressBarStyle.Marquee, MarqueeAnimationSpeed=0, Visible=false };
         footer=new LinkLabel { Font=new Font("Tahoma",10), LinkColor=green, ActiveLinkColor=navy, VisitedLinkColor=green, AutoSize=false, UseMnemonic=false, RightToLeft=RightToLeft.No, TextAlign=ContentAlignment.MiddleLeft };
@@ -313,6 +313,10 @@ internal sealed class Manager : Form
         log.RightToLeft = RightToLeft.No;
         UpdateState();
     }
+    private void UpdateCopyState()
+    {
+        copyDetails.Enabled=!String.IsNullOrWhiteSpace(log.Text);
+    }
     private string DiagnosticReport(string details)
     {
         return "ZATCA TLS Compatibility Tool — " + ProductVersionText + "\r\n" +
@@ -379,6 +383,7 @@ internal sealed class Manager : Form
         status.ForeColor = state == "Running" && !busy ? green : ink;
         expiry.Text = String.IsNullOrEmpty(expires) ? T("Local certificate expiry: —", "انتهاء الشهادة المحلية: —") : T("Local certificate expiry: ", "انتهاء الشهادة المحلية: ") + expires;
         progress.Visible = busy; progress.MarqueeAnimationSpeed = busy ? 35 : 0;
+        UpdateCopyState();
         foreach (var b in buttons.Values) b.Enabled = !busy;
         buttons["Install"].Enabled = !busy && state == "Absent";
         bool installed = state == "Running" || state == "Attention";
@@ -477,13 +482,17 @@ internal sealed class Manager : Form
         }
         // Exercise the report text and enable/disable behavior without accessing
         // a real clipboard or opening an email client in CI.
-        log.Clear();
+        // Force creation of the native RichEdit control, even on a hidden test form.
+        IntPtr logHandle=log.Handle;
+        log.Clear(); UpdateCopyState();
         if(copyDetails.Enabled)throw new Exception("Copy must be disabled for an empty diagnostic pane.");
-        log.Text="TEST ERROR: synthetic sample only";
-        if(!copyDetails.Enabled || !DiagnosticReport(log.Text).Contains("TEST ERROR: synthetic sample only") ||
-            !DiagnosticReport(log.Text).Contains(ProductVersionText) || !footer.Text.Contains(SupportEmail))
-            throw new Exception("Support report or contact test failed.");
-        log.Clear();
+        log.AppendText("TEST ERROR: synthetic sample only");
+        UpdateState();
+        if(!copyDetails.Enabled)throw new Exception("Copy did not enable for populated diagnostic pane.");
+        if(!DiagnosticReport(log.Text).Contains("TEST ERROR: synthetic sample only"))throw new Exception("Report is missing the diagnostic text.");
+        if(!DiagnosticReport(log.Text).Contains(ProductVersionText))throw new Exception("Report is missing the version.");
+        if(!footer.Text.Contains(SupportEmail))throw new Exception("Support email is missing.");
+        log.Clear(); UpdateCopyState();
         if(copyDetails.Enabled)throw new Exception("Copy remained enabled after clearing details.");
         // Capture clean previews with real WinForms rendering on CI, after
         // resetting all simulated fonts and sizes. No real invoice data.

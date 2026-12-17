@@ -14,8 +14,8 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("ZATCA Legacy TLS Bridge")]
 [assembly: AssemblyDescription("Independent local TLS compatibility bridge manager")]
-[assembly: AssemblyCompany("Ahmed Mohammed Ali Al-Sanaani")]
-[assembly: AssemblyCopyright("Copyright (c) 2026 Ahmed Mohammed Ali Al-Sanaani")]
+[assembly: AssemblyCompany("Ahmed Al-Sanaani")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 Ahmed Al-Sanaani")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.5.1")]
 [assembly: AssemblyProduct("ZATCA Legacy TLS Bridge")]
 [assembly: AssemblyVersion("1.0.0.2")]
@@ -209,7 +209,7 @@ internal sealed class Manager : Form
             panel.RowStyles.Add(new RowStyle(SizeType.Absolute,42)); panel.RowStyles.Add(new RowStyle(SizeType.Absolute,72)); panel.RowStyles.Add(new RowStyle(SizeType.Absolute,38)); panel.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             var title = LabelOf(14,ink,true); title.Text="ZATCA Legacy TLS Bridge";
             var details = LabelOf(10,muted,false);
-            details.Text = T("Developer: Ahmed Mohammed Ali Al-Sanaani\r\nVersion: 1.0.0-beta.2 • MIT • Independent project", "المطور: أحمد محمد علي الصنعاني\r\nالإصدار: 1.0.0-beta.2 • MIT • مشروع مستقل");
+            details.Text = T("Developer: Ahmed Al-Sanaani\r\nVersion: 1.0.0-beta.2 • MIT • Independent project", "المطور: أحمد الصنعاني\r\nالإصدار: 1.0.0-beta.2 • MIT • مشروع مستقل");
             var link = new LinkLabel { Dock = DockStyle.Fill, Text = T("Project source and support on GitHub", "الكود المصدري والدعم على GitHub"), TextAlign = ContentAlignment.MiddleCenter };
             link.LinkClicked += delegate { try { Process.Start("https://github.com/alsnaani/zatca-legacy-tls-bridge"); } catch (Exception ex) { MessageBox.Show(dialog,ex.Message); } };
             var close = new Button { Text=T("Close","إغلاق"), Dock=DockStyle.Fill, DialogResult=DialogResult.OK };

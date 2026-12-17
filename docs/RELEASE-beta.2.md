@@ -2,7 +2,7 @@
 
 Download **ZATCA-Legacy-TLS-Bridge.exe**, verify its SHA-256 using the accompanying SHA256SUMS.txt, then double-click and approve elevation. The EXE contains the pinned Nginx executable, signed OpenSSL MSI, pinned public CA, license notices, and the original PowerShell relay engine. No download or global OpenSSL installation is required. The executable itself is not Authenticode-signed; review the source and verify the release digest before running.
 
-- Arabic / English switch, live local status, local certificate expiry, and About screen crediting Ahmed Mohammed Ali Al-Sanaani with a GitHub project link.
+- Arabic / English switch, live local status, local certificate expiry, and About screen crediting Ahmed Al-Sanaani with a GitHub project link.
 - Install, verify, refresh, repair/restart, renew local TLS certificate, uninstall.
 - Explicit confirmation for local trust, hosts mapping and SYSTEM startup task changes. Existing unmanaged port/hostname conflicts are not overwritten.
 - Standalone WinForms x64 executable compiled against .NET Framework 4.5.1 reference assemblies. Windows Server 2012 R2 with graphical shell is the intended target. Server Core users can use the separate portable ZIP and original Setup.cmd.

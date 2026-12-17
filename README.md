@@ -1,5 +1,7 @@
 # ZATCA Legacy TLS Bridge
 
+**Graphical beta:** [Download the standalone bilingual EXE](https://github.com/alsnaani/zatca-legacy-tls-bridge/releases/tag/v1.0.0-beta.2) (x64, .NET Framework 4.5.1, Windows Desktop Experience). No dependency download or ZIP extraction is needed for the EXE. The portable ZIP/Setup.cmd remains available. The EXE is unsigned; verify its SHA-256. Server 2012 R2 testing is still pending.
+
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Status: beta](https://img.shields.io/badge/status-beta-orange.svg)](CHANGELOG.md)
 [![Platform](https://img.shields.io/badge/target-Windows%20Server%202012%20R2-0078D4.svg)](docs/VALIDATION.md)

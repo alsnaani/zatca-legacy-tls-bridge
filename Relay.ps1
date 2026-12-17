@@ -1,5 +1,5 @@
 #requires -Version 4.0
-param([ValidateSet('Menu','Watch','Lab')][string]$Mode='Menu')
+param([ValidateSet('Menu','Watch','Lab','Status','Install','Verify','Repair','Renew','Remove')][string]$Mode='Menu',[switch]$ConfirmChanges)
 Set-StrictMode -Version 2
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
@@ -17,7 +17,7 @@ $Utf8=New-Object System.Text.UTF8Encoding($false)
 $Latin=[Text.Encoding]::GetEncoding(28591)
 $Pin='4FA3126D8D3A11D1C4855A4F807CBAD6CF919D3A5A88B03BEA2C6372D93C40C9'
 $AdminSid='S-1-5-32-544'; $SystemSid='S-1-5-18'
-# Source version: 1.0.0-beta.1 (Windows Server 2012 R2 target; lab validation required)
+# Source version: 1.0.0-beta.2 (Windows Server 2012 R2 target; lab validation required)
 
 function Assert-Admin {
     $id=[Security.Principal.WindowsIdentity]::GetCurrent()
@@ -644,6 +644,34 @@ try{
     Assert-Admin
     if($Mode -eq 'Watch'){Watch;exit 0}
     if($Mode -eq 'Lab'){Invoke-DisposableLab;exit 0}
+    # Non-interactive GUI entry points; every state-changing action requires explicit consent.
+    if($Mode -eq 'Status'){
+        if(-not (Test-Path $Root)){
+            if(@(Port-Listeners).Count -gt 0 -or @(Host-Lines).Count -gt 0 -or (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)){
+                Write-Output 'STATE|Conflict|'
+            }else{Write-Output 'STATE|Absent|'}
+        }else{
+            $st=Assert-Managed
+            $task=Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+            $status='Attention'
+            if($st.Complete -and $task -and $task.State -eq 'Running' -and (Running) -and ([datetime]$st.Expires -gt (Get-Date))){$status='Running'}
+            Write-Output ('STATE|'+$status+'|'+$st.Expires)
+        }
+        exit 0
+    }
+    if($Mode -ne 'Menu'){
+        if($Mode -in @('Install','Repair','Renew','Remove') -and -not $ConfirmChanges){throw 'Explicit confirmation required for modifications.'}
+        if($Mode -eq 'Install'){Install;exit 0}
+        $st=Assert-Managed
+        switch($Mode){
+            'Verify' {$lock=Lock;try{Test-WithRetry $st.Thumbprint;Get-ScheduledTask -TaskName $TaskName | Format-Table TaskName,State}catch{throw}finally{$lock.Dispose()}}
+            'Repair' {Submit-Maintenance 'Repair'}
+            'Renew' {Submit-Maintenance 'Renew'}
+            'Remove' {Uninstall -Confirmed}
+        }
+        exit 0
+    }
+
     Write-Host "`nZATCA LOCAL TLS RELAY - Windows Server`n" -ForegroundColor Cyan
     if(-not (Test-Path $Root)){
         Write-Host 'This installs a local HTTPS relay and trusts a new, locally generated leaf certificate for the ZATCA hostname.'

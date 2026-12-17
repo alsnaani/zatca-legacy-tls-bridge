@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0-beta.2
+
+- Standalone x64 WinForms manager (Arabic/English), targeting .NET Framework 4.5.1.
+- Embedded pinned offline dependency payload; admin-only staging and explicit confirmation for changes.
+- Added noninteractive read-only status and verified management commands; retained the CLI fallback.
+- Server 2012 R2 and real invoice acceptance remain unverified.
+
+
 ## Unreleased — lab improvements
 
 - GitHub-hosted Windows Server 2022 integration tested the actual relay installation, real non-mutating ZATCA HTTPS GET (405), SYSTEM supervisor, local TLS renewal, task stop/start and uninstall.

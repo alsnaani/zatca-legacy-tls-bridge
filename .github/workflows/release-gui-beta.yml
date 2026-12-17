@@ -1,0 +1,85 @@
+name: Build and publish bilingual GUI beta
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-gui-beta.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-v1.0.0-beta.2
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2022
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: v1.0.0-beta.2
+      ZATCA_DISPOSABLE_LAB: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate source
+        shell: powershell
+        run: .\tests\Test-Source.ps1
+      - name: Prepare official dependency payload
+        shell: powershell
+        run: .\Prepare-Payload.ps1
+      - name: Verify signed OpenSSL MSI
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $sig=Get-AuthenticodeSignature .\payload\OpenSSL-x64-hybridCRT-4.1.1.msi
+          if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'OpenSSL Software Services Czech'){throw "OpenSSL MSI signature verification failed: $($sig.Status)"}
+      - name: Test confirmation guard
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $ps="$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+          foreach($mode in @('Install','Repair','Renew','Remove')){
+            $output=& $ps -NoProfile -NonInteractive -File .\Relay.ps1 -Mode $mode
+            if($LASTEXITCODE -ne 1 -or ($output -join ' ') -notmatch 'Explicit confirmation required'){throw "Confirmation guard failed: $mode"}
+          }
+          Write-Host 'PASS: noninteractive mutations require explicit confirmation.'
+      - name: Build and test self-contained bilingual EXE
+        shell: powershell
+        run: .\gui\Build.ps1 -OutputDirectory "$env:GITHUB_WORKSPACE\dist"
+      - name: Test clean Windows lifecycle
+        shell: powershell
+        run: .\Relay.ps1 -Mode Lab
+      - name: Package portable fallback and hashes
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $stage=Join-Path $env:RUNNER_TEMP 'zatca-release-gui-stage'
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          foreach($name in @('Setup.cmd','Prepare.cmd','Prepare-Payload.ps1','Relay.ps1','README.md','README.ar.md','LICENSE','SECURITY.md','THIRD_PARTY_NOTICES.md','CHANGELOG.md','gui','docs','payload','licenses')){
+            Copy-Item -LiteralPath $name -Destination $stage -Recurse
+          }
+          Copy-Item .\dist\ZATCA-Legacy-TLS-Bridge.exe $stage
+          $zip=Join-Path "$env:GITHUB_WORKSPACE\dist" "ZATCA-Legacy-TLS-Bridge-$env:RELEASE_TAG-win-x64.zip"
+          Compress-Archive -Path "$stage\*" -DestinationPath $zip -CompressionLevel Optimal
+          $check=Join-Path $env:RUNNER_TEMP 'zatca-release-gui-check'
+          Expand-Archive -LiteralPath $zip -DestinationPath $check
+          foreach($file in @('ZATCA-Legacy-TLS-Bridge.exe','Relay.ps1','payload\nginx.exe','payload\OpenSSL-x64-hybridCRT-4.1.1.msi','payload\globalsign-r46.pem','LICENSE','licenses\OpenSSL-Windows-installer-license.rtf')){
+            if((Get-FileHash (Join-Path $stage $file)).Hash -ne (Get-FileHash (Join-Path $check $file)).Hash){throw "Archive verification failed: $file"}
+          }
+          if(Get-ChildItem $check -Recurse -File | Where-Object {$_.Extension -in @('.key','.pfx','.p12') -or $_.Name -eq 'state.json'}){throw 'Unexpected secrets/state in archive.'}
+          Get-ChildItem .\dist -File | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)" } | Set-Content .\dist\SHA256SUMS.txt -Encoding ASCII
+      - name: Publish prerelease
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $existing=& gh release list --repo $env:GITHUB_REPOSITORY --limit 100 --json tagName
+          if($LASTEXITCODE -ne 0){throw 'Unable to list releases.'}
+          if(($existing | ConvertFrom-Json).tagName -contains $env:RELEASE_TAG){throw 'Release already exists; choose a new version.'}
+          $assets=@(Get-ChildItem .\dist -File | ForEach-Object {$_.FullName})
+          & gh release create $env:RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title "ZATCA Legacy TLS Bridge $env:RELEASE_TAG - Bilingual GUI" --notes-file docs/RELEASE-beta.2.md
+          if($LASTEXITCODE -ne 0){throw 'Publication failed.'}

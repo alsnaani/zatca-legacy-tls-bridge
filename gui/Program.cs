@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCopyright("Copyright (c) 2026 Ahmed Al-Sanaani")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.5.1")]
 [assembly: AssemblyProduct("ZATCA Legacy TLS Bridge")]
-[assembly: AssemblyVersion("1.0.0.2")]
-[assembly: AssemblyFileVersion("1.0.0.2")]
+[assembly: AssemblyVersion("1.0.0.3")]
+[assembly: AssemblyFileVersion("1.0.0.3")]
 
 internal static class Program
 {
@@ -42,7 +42,12 @@ internal static class Program
             }
             return 0;
         } catch (Exception ex) {
-            if (args.Length == 1 && args[0] == "--self-test") return 1;
+            if (args.Length == 1 && args[0] == "--self-test") {
+                string dir=Environment.GetEnvironmentVariable("ZATCA_GUI_PREVIEW_DIR");
+                if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true" && Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted" && !String.IsNullOrEmpty(dir))
+                    try{File.WriteAllText(Path.Combine(dir,"layout-test-error.txt"),ex.ToString());}catch{}
+                return 1;
+            }
             MessageBox.Show(ex.Message, "ZATCA Legacy TLS Bridge", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
@@ -105,7 +110,10 @@ internal sealed class Manager : Form
     private readonly Button language, clear, about;
     private readonly RichTextBox log;
     private readonly ProgressBar progress;
-    private readonly TableLayoutPanel root, actionGrid;
+    private readonly Panel viewport, canvas, header, statusCard;
+    private readonly string[] actions = {"Install", "Verify", "Status", "Repair", "Renew", "Remove"};
+    private float scale, nativeScale;
+    private bool layingOut;
     private bool arabic = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "ar";
     private bool busy;
     private string state = "Unknown", expires = "";
@@ -114,79 +122,152 @@ internal sealed class Manager : Form
     public Manager(EmbeddedPayload payload)
     {
         this.payload = payload;
-        Font = new Font("Segoe UI", 10);
+        // Explicit device-pixel layout. WinForms will NOT rescale fixed rows a
+        // second time on legacy OSes, mixed-DPI displays or when toggling RTL.
+        AutoScaleMode = AutoScaleMode.None;
+        using (Graphics g = CreateGraphics()) nativeScale = Math.Max(1f, g.DpiX / 96f);
+        scale = nativeScale;
+        Font = new Font("Tahoma", 12);
         Text = "ZATCA Legacy TLS Bridge";
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(850, 690);
-        MinimumSize = new Size(760, 630);
         BackColor = Color.FromArgb(239, 244, 246);
-        AutoScaleMode = AutoScaleMode.Dpi;
+        MinimumSize = new Size(Px(440), Px(340));
+        var work = Screen.FromControl(this).WorkingArea;
+        ClientSize = new Size(Math.Min(Px(920), Math.Max(Px(400),work.Width-Px(32))), Math.Min(Px(735), Math.Max(Px(295),work.Height-Px(90))));
+        viewport = new Panel { Dock=DockStyle.Fill, AutoScroll=true, RightToLeft=RightToLeft.No, BackColor=BackColor };
+        canvas = new Panel { BackColor=BackColor, RightToLeft=RightToLeft.No };
+        viewport.Controls.Add(canvas); Controls.Add(viewport);
+        header = new Panel { BackColor=navy };
+        statusCard = new Panel { BackColor=Color.White };
+        canvas.Controls.Add(header); canvas.Controls.Add(statusCard);
 
-        root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7, Padding = new Padding(18), BackColor = BackColor };
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 90));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 81));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 70));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 122));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.Absolute, 45));
-        Controls.Add(root);
-
-        var header = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = navy, Padding = new Padding(15, 8, 15, 8), ColumnCount = 2, RowCount = 2 };
-        header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); header.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 96));
-        heading = LabelOf(17, Color.White, true); subtitle = LabelOf(9, Color.FromArgb(204, 221, 229), false);
-        header.Controls.Add(heading, 0, 0); header.Controls.Add(subtitle, 0, 1);
-        language = new Button { Dock = DockStyle.Fill, BackColor = Color.FromArgb(54, 81, 100), ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Margin = new Padding(6) };
-        language.FlatAppearance.BorderSize = 0; header.Controls.Add(language, 1, 0); header.SetRowSpan(language, 2);
+        heading = LabelOf(19, Color.White, true);
+        subtitle = LabelOf(11, Color.FromArgb(225, 238, 242), false);
+        language = MakeButton(Color.FromArgb(54,81,100), Color.White);
+        language.FlatAppearance.BorderSize=0;
+        header.Controls.AddRange(new Control[]{heading, subtitle, language});
         language.Click += delegate { arabic = !arabic; Translate(); };
-        root.Controls.Add(header, 0, 0);
 
-        var stat = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Color.White, Padding = new Padding(14, 5, 14, 5), ColumnCount = 1, RowCount = 2 };
-        status = LabelOf(15, ink, true); expiry = LabelOf(10, muted, false);
-        stat.Controls.Add(status, 0, 0); stat.Controls.Add(expiry, 0, 1); root.Controls.Add(stat, 0, 1);
-        warning = LabelOf(10, muted, false); warning.Padding = new Padding(6, 3, 6, 3); root.Controls.Add(warning, 0, 2);
+        status=LabelOf(15,ink,true); expiry=LabelOf(11,muted,false);
+        statusCard.Controls.AddRange(new Control[]{status,expiry});
+        warning=LabelOf(11,ink,false);
+        canvas.Controls.Add(warning);
 
-        actionGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2 };
-        for (int i = 0; i < 3; i++) actionGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f/3));
-        actionGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 50)); actionGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-        int pos = 0;
-        foreach (string mode in new[] {"Install", "Verify", "Status", "Repair", "Renew", "Remove"}) {
-            string key = mode;
-            var b = new Button { Dock = DockStyle.Fill, Margin = new Padding(5), FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 10, FontStyle.Bold), BackColor = key == "Install" ? green : Color.White, ForeColor = key == "Install" ? Color.White : key == "Remove" ? Color.Maroon : ink };
-            b.FlatAppearance.BorderColor = Color.FromArgb(205, 217, 222);
+        foreach(string mode in actions) {
+            string key=mode;
+            Button b=MakeButton(key=="Install" ? green : Color.White, key=="Install" ? Color.White : key=="Remove" ? Color.Maroon : ink);
             b.Click += async delegate { await Perform(key); };
-            buttons[key] = b; actionGrid.Controls.Add(b, pos % 3, pos / 3); pos++;
+            buttons[key]=b; canvas.Controls.Add(b);
         }
-        root.Controls.Add(actionGrid, 0, 3);
-        var logHeader = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1 };
-        logHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); logHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 100));
-        diagnosticTitle = LabelOf(11, ink, true); clear = new Button { Dock = DockStyle.Fill, FlatStyle = FlatStyle.Flat, BackColor = Color.White };
+
+        diagnosticTitle=LabelOf(12,ink,true);
+        clear=MakeButton(Color.White,ink);
+        log = new RichTextBox { ReadOnly=true, BackColor=Color.White, ForeColor=ink, Font=new Font("Tahoma",11), BorderStyle=BorderStyle.FixedSingle, DetectUrls=false, RightToLeft=RightToLeft.No, WordWrap=true };
         clear.Click += delegate { log.Clear(); };
-        logHeader.Controls.Add(diagnosticTitle, 0, 0); logHeader.Controls.Add(clear, 1, 0); root.Controls.Add(logHeader, 0, 4);
-        log = new RichTextBox { Dock = DockStyle.Fill, ReadOnly = true, BackColor = Color.White, ForeColor = ink, Font = new Font("Consolas", 10), BorderStyle = BorderStyle.FixedSingle, DetectUrls = false, RightToLeft = RightToLeft.No };
-        root.Controls.Add(log, 0, 5);
-        var bottom = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2 };
-        bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,100));
-        bottom.RowStyles.Add(new RowStyle(SizeType.Absolute, 8)); bottom.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        progress = new ProgressBar { Dock = DockStyle.Fill, Style = ProgressBarStyle.Marquee, MarqueeAnimationSpeed = 0, Visible = false };
-        footer = LabelOf(9, muted, false); bottom.Controls.Add(progress, 0, 0); bottom.SetColumnSpan(progress, 2); bottom.Controls.Add(footer, 0, 1);
-        about = new Button { Dock = DockStyle.Fill, FlatStyle = FlatStyle.Flat, BackColor = Color.White, Margin = new Padding(3) };
-        about.Click += delegate { ShowAbout(); }; bottom.Controls.Add(about,1,1); root.Controls.Add(bottom, 0, 6);
+        progress = new ProgressBar { Style=ProgressBarStyle.Marquee, MarqueeAnimationSpeed=0, Visible=false };
+        footer=LabelOf(10,muted,false);
+        about=MakeButton(Color.White,ink);
+        about.Click+=delegate { ShowAbout(); };
+        canvas.Controls.AddRange(new Control[]{diagnosticTitle,clear,log,progress,footer,about});
+        viewport.Resize += delegate { LayoutContent(); };
         Translate();
         Shown += async delegate { await Perform("Status"); };
         FormClosing += delegate(object sender, FormClosingEventArgs e) { if (busy) { e.Cancel = true; MessageBox.Show(this, T("Please wait for the operation to finish.", "يرجى الانتظار حتى تنتهي العملية.")); } };
     }
 
-    private Label LabelOf(float size, Color color, bool bold) { return new Label { Dock = DockStyle.Fill, ForeColor = color, Font = new Font("Segoe UI", size, bold ? FontStyle.Bold : FontStyle.Regular), TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true }; }
+    private int Px(int units) { return Math.Max(1,(int)Math.Ceiling(units*scale)); }
+    private Label LabelOf(float size,Color color,bool bold)
+    {
+        return new Label { ForeColor=color,Font=new Font("Tahoma",size,bold ? FontStyle.Bold : FontStyle.Regular),TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=false,AutoSize=false,UseMnemonic=false };
+    }
+    private Button MakeButton(Color back,Color fore)
+    {
+        var b=new Button { FlatStyle=FlatStyle.Flat,Font=new Font("Tahoma",11.5f,FontStyle.Bold),BackColor=back,ForeColor=fore,AutoSize=false,UseMnemonic=false,UseVisualStyleBackColor=false };
+        b.FlatAppearance.BorderColor=Color.FromArgb(190,205,212);
+        return b;
+    }
+    // TextRenderer and the WinForms label use the same GDI font metrics.
+    // Always budget measured wrapped height, plus breathing room for glyphs.
+    private int TextHeight(Control c,int width)
+    {
+        TextFormatFlags flags=TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl;
+        if(c.RightToLeft==RightToLeft.Yes) flags|=TextFormatFlags.RightToLeft;
+        return TextRenderer.MeasureText(c.Text,c.Font,new Size(Math.Max(10,width),10000),flags).Height + Px(8);
+    }
+    private int ButtonHeight(Button b,int width) { return Math.Max(Px(48),TextHeight(b,width-Px(20))+Px(14)); }
+    private void LayoutContent()
+    {
+        if(layingOut || canvas==null || log==null) return;
+        layingOut=true;
+        try {
+            int m=Px(18), gap=Px(10), pad=Px(16);
+            int w=Math.Max(Px(390),viewport.ClientSize.Width-SystemInformation.VerticalScrollBarWidth-2);
+            int inner=w-2*m;
+            int y=m;
+            bool stacked=inner < Px(640);
+            int langW=Math.Max(Px(110),TextRenderer.MeasureText(language.Text,language.Font).Width+Px(24));
+            int titleW=stacked ? inner-2*pad : inner-3*pad-langW;
+            int h1=TextHeight(heading,titleW), h2=TextHeight(subtitle,titleW);
+            int langH=ButtonHeight(language,langW);
+            int headerH=stacked ? pad+h1+h2+gap+langH+pad : Math.Max(h1+h2,langH)+2*pad;
+            header.SetBounds(m,y,inner,headerH);
+            int titleX=stacked || !arabic ? pad : pad+langW+pad;
+            heading.SetBounds(titleX,pad,titleW,h1); subtitle.SetBounds(titleX,pad+h1,titleW,h2);
+            language.SetBounds(stacked ? (arabic ? pad : inner-pad-langW) : (arabic ? pad : inner-pad-langW),stacked ? pad+h1+h2+gap : (headerH-langH)/2,langW,langH);
+            y+=headerH+gap;
+            int statusW=inner-2*pad, statH=TextHeight(status,statusW), expH=TextHeight(expiry,statusW);
+            statusCard.SetBounds(m,y,inner,statH+expH+2*pad);
+            status.SetBounds(pad,pad,statusW,statH); expiry.SetBounds(pad,pad+statH,statusW,expH);
+            y+=statusCard.Height+gap;
+            int warnH=TextHeight(warning,inner-Px(12));
+            warning.SetBounds(m+Px(6),y,inner-Px(12),warnH); y+=warnH+gap;
+            int cols=inner>=Px(690)?3:2;
+            if(inner<Px(410)) cols=1;
+            int cellW=(inner-(cols-1)*gap)/cols;
+            for(int i=0;i<actions.Length;i+=cols) {
+                int rowH=Px(48);
+                for(int j=0;j<cols && i+j<actions.Length;j++) rowH=Math.Max(rowH,ButtonHeight(buttons[actions[i+j]],cellW));
+                for(int j=0;j<cols && i+j<actions.Length;j++) {
+                    int col=arabic ? cols-1-j : j;
+                    buttons[actions[i+j]].SetBounds(m+col*(cellW+gap),y,cellW,rowH);
+                }
+                y+=rowH+gap;
+            }
+            int clearW=Math.Max(Px(98),TextRenderer.MeasureText(clear.Text,clear.Font).Width+Px(20));
+            int labelW=inner-clearW-gap;
+            int headH=Math.Max(TextHeight(diagnosticTitle,labelW),ButtonHeight(clear,clearW));
+            diagnosticTitle.SetBounds(arabic ? m+clearW+gap : m,y,labelW,headH);
+            clear.SetBounds(arabic ? m : m+labelW+gap,y,clearW,headH);
+            y+=headH+gap;
+            int aboutW=Math.Max(Px(142),TextRenderer.MeasureText(about.Text,about.Font).Width+Px(20));
+            int footW=inner-aboutW-gap;
+            int footH=Math.Max(TextHeight(footer,footW),ButtonHeight(about,aboutW));
+            int logH=Math.Max(Px(152),viewport.ClientSize.Height-y-Px(14)-footH-gap-m);
+            log.SetBounds(m,y,inner,logH); y+=logH+gap;
+            progress.SetBounds(m,y,inner,Px(8)); y+=Px(11);
+            footer.SetBounds(arabic ? m+aboutW+gap : m,y,footW,footH);
+            about.SetBounds(arabic ? m : m+footW+gap,y,aboutW,footH);
+            y+=footH+m;
+            canvas.Size=new Size(w,y);
+            viewport.AutoScrollMinSize=canvas.Size;
+        } finally { layingOut=false; }
+    }
     private string T(string en, string ar) { return arabic ? ar : en; }
     private void Translate()
     {
-        RightToLeft = arabic ? RightToLeft.Yes : RightToLeft.No;
-        RightToLeftLayout = arabic;
-        foreach (var label in new[] {heading, subtitle, status, expiry, warning, diagnosticTitle, footer})
-            label.TextAlign = arabic ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
+        // Manually mirror only the content positions, without Win32 RTL layout
+        // transformations (these caused clipping in the earlier release).
+        RightToLeft = RightToLeft.No;
+        RightToLeftLayout = false;
+        foreach (var label in new[] {heading, subtitle, status, expiry, warning, diagnosticTitle, footer}) {
+            label.RightToLeft = arabic ? RightToLeft.Yes : RightToLeft.No;
+            // RTL controls interpret MiddleLeft in reading direction.
+            label.TextAlign = ContentAlignment.MiddleLeft;
+        }
+        foreach(var b in buttons.Values) b.RightToLeft=arabic ? RightToLeft.Yes : RightToLeft.No;
+        clear.RightToLeft=about.RightToLeft=arabic ? RightToLeft.Yes : RightToLeft.No;
         heading.Text = T("ZATCA Legacy TLS Bridge", "جسر تشفير الفوترة الإلكترونية");
-        subtitle.Text = T("Independent compatibility tool  •  v1.0.0-beta.2", "أداة توافق مستقلة  •  v1.0.0-beta.2");
+        subtitle.Text = T("Independent compatibility tool  •  v1.0.0-beta.3", "أداة توافق مستقلة  •  v1.0.0-beta.3");
         language.Text = T("العربية", "English");
         buttons["Install"].Text = T("Install bridge", "تثبيت الربط");
         buttons["Verify"].Text = T("Test connection", "فحص الربط");
@@ -194,26 +275,31 @@ internal sealed class Manager : Form
         buttons["Repair"].Text = T("Repair / restart", "إصلاح وإعادة التشغيل");
         buttons["Renew"].Text = T("Renew TLS certificate", "تجديد شهادة TLS");
         buttons["Remove"].Text = T("Uninstall bridge", "إزالة الربط");
-        warning.Text = T("Local relay only. Certificate validation stays enabled. This does not renew the ZATCA CSID. Pause invoice synchronization during changes.", "الوسيط محلي فقط، والتحقق من الشهادات مفعّل. لا تجدد الأداة شهادة CSID الخاصة بالهيئة. أوقف مزامنة الفواتير أثناء التغييرات.");
-        diagnosticTitle.Text = T("Operation details (engine output)", "تفاصيل العملية (مخرجات المحرك)");
+        warning.Text = T("Local TLS bridge; does not renew CSID. Pause invoice synchronization before changes.", "وسيط TLS محلي، لا يجدد شهادة CSID. أوقف مزامنة الفواتير قبل إجراء التغييرات.");
+        diagnosticTitle.Text = T("Operation details", "تفاصيل العملية");
         clear.Text = T("Clear", "مسح");
         about.Text = T("About", "حول البرنامج");
-        footer.Text = T("Experimental • Server 2012 R2 x64 target • Tested on Server 2022", "إصدار تجريبي • يستهدف Server 2012 R2 x64 • اختُبر على Server 2022");
+        footer.Text = T("Beta • Server 2012 R2 x64 • Lab: Server 2022", "نسخة تجريبية • Server 2012 R2 x64 • الاختبار: Server 2022");
         log.RightToLeft = RightToLeft.No;
         UpdateState();
     }
     private void ShowAbout()
     {
-        using (var dialog = new Form { Text = T("About this project", "حول المشروع"), StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ClientSize = new Size(460, 225), Font = Font, RightToLeft = arabic ? RightToLeft.Yes : RightToLeft.No, RightToLeftLayout = arabic }) {
-            var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(16) };
-            panel.RowStyles.Add(new RowStyle(SizeType.Absolute,42)); panel.RowStyles.Add(new RowStyle(SizeType.Absolute,72)); panel.RowStyles.Add(new RowStyle(SizeType.Absolute,38)); panel.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-            var title = LabelOf(14,ink,true); title.Text="ZATCA Legacy TLS Bridge";
-            var details = LabelOf(10,muted,false);
-            details.Text = T("Developer: Ahmed Al-Sanaani\r\nVersion: 1.0.0-beta.2 • MIT • Independent project", "المطور: أحمد الصنعاني\r\nالإصدار: 1.0.0-beta.2 • MIT • مشروع مستقل");
-            var link = new LinkLabel { Dock = DockStyle.Fill, Text = T("Project source and support on GitHub", "الكود المصدري والدعم على GitHub"), TextAlign = ContentAlignment.MiddleCenter };
-            link.LinkClicked += delegate { try { Process.Start("https://github.com/alsnaani/zatca-legacy-tls-bridge"); } catch (Exception ex) { MessageBox.Show(dialog,ex.Message); } };
-            var close = new Button { Text=T("Close","إغلاق"), Dock=DockStyle.Fill, DialogResult=DialogResult.OK };
-            panel.Controls.Add(title,0,0); panel.Controls.Add(details,0,1); panel.Controls.Add(link,0,2); panel.Controls.Add(close,0,3); dialog.Controls.Add(panel); dialog.AcceptButton=close;
+        using (var dialog = new Form { Text=T("About this project","حول المشروع"),StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,AutoScaleMode=AutoScaleMode.None,Font=Font }) {
+            int w=Px(520),m=Px(18), y=m;
+            var title=LabelOf(16,ink,true); title.Text="ZATCA Legacy TLS Bridge";
+            var details=LabelOf(12,muted,false);
+            details.RightToLeft=arabic?RightToLeft.Yes:RightToLeft.No;
+            details.Text=T("Developer: Ahmed Al-Sanaani\r\nVersion: 1.0.0-beta.3 • MIT • Independent project","المطور: أحمد الصنعاني\r\nالإصدار: 1.0.0-beta.3 • MIT • مشروع مستقل");
+            var link=new LinkLabel { Font=new Font("Tahoma",11),Text=T("Project source and support on GitHub","الكود المصدري والدعم على GitHub"),TextAlign=ContentAlignment.MiddleCenter };
+            link.LinkClicked+=delegate { try { Process.Start("https://github.com/alsnaani/zatca-legacy-tls-bridge"); } catch(Exception ex) { MessageBox.Show(dialog,ex.Message); } };
+            var close=MakeButton(Color.White,ink); close.Text=T("Close","إغلاق"); close.DialogResult=DialogResult.OK;
+            foreach(Control c in new Control[]{title,details,link,close}) {
+                int h=c==close?ButtonHeight(close,w-2*m):TextHeight(c,w-2*m)+Px(10);
+                c.SetBounds(m,y,w-2*m,h); dialog.Controls.Add(c); y+=h+Px(8);
+            }
+            dialog.ClientSize=new Size(w,y+m);
+            dialog.AcceptButton=close;
             dialog.ShowDialog(this);
         }
     }
@@ -235,6 +321,7 @@ internal sealed class Manager : Form
         buttons["Install"].Enabled = !busy && state == "Absent";
         bool installed = state == "Running" || state == "Attention";
         foreach (string mode in new[] {"Verify","Repair","Renew","Remove"}) buttons[mode].Enabled = !busy && installed;
+        LayoutContent();
     }
     private bool Confirm(string mode)
     {
@@ -292,11 +379,52 @@ internal sealed class Manager : Form
     }
     public void TestLayout()
     {
-        // Smoke test only; never execute install, repair, renewal or network operations.
-        arabic = false; Translate(); CreateControl(); PerformLayout();
-        if (buttons.Count != 6 || !buttons["Install"].Text.Contains("Install")) throw new Exception("English form test failed.");
-        arabic = true; Translate(); PerformLayout();
-        if (!buttons["Install"].Text.Contains("تثبيت") || RightToLeft != RightToLeft.Yes || log.RightToLeft != RightToLeft.No) throw new Exception("Arabic form test failed.");
-        if (Run("Status").ExitCode != 0) throw new Exception("Read-only status test failed.");
+        // Test actual text metrics and bounds, not only the presence of controls.
+        // Simulate common display-scale factors using equivalent scaled fonts.
+        CreateControl();
+        var allLabels=new[]{heading,subtitle,status,expiry,warning,diagnosticTitle,footer};
+        var allButtons=new List<Button>(buttons.Values){language,clear,about};
+        var texts=new List<Control>(allLabels); texts.AddRange(allButtons);
+        var originalFonts=new Dictionary<Control,Font>();
+        foreach(Control c in texts) originalFonts[c]=c.Font;
+        foreach(float factor in new[]{1f,1.25f,1.5f,2f}) {
+            scale=factor;
+            foreach(Control c in texts) {Font original=originalFonts[c]; c.Font=new Font(original.FontFamily,original.Size*factor/nativeScale,original.Style);}
+            foreach(Size size in new[]{new Size(1120,830),new Size(800,600),new Size(640,480)}) {
+                ClientSize=size;
+                foreach(bool rtl in new[]{false,true}) {
+                    arabic=rtl;
+                    foreach(string testState in new[]{"Absent","Running","Conflict","Attention","Unknown"}) {
+                        state=testState;expires="2027-03-16 18:21";
+                        Translate(); LayoutContent();
+                        foreach(Label c in allLabels) {
+                            if(c.Width<=0 || c.Height<TextHeight(c,c.Width))throw new Exception("Label text clipped: "+c.Text);
+                            if(!c.Parent.ClientRectangle.Contains(c.Bounds))throw new Exception("Label outside parent: "+c.Text);
+                        }
+                        foreach(Button b in allButtons) {
+                            if(b.Width<=0 || b.Height<ButtonHeight(b,b.Width))throw new Exception("Button text clipped: "+b.Text);
+                            if(!b.Parent.ClientRectangle.Contains(b.Bounds))throw new Exception("Button outside parent: "+b.Text);
+                        }
+                        if(log.Height<Px(152) || !canvas.ClientRectangle.Contains(log.Bounds))throw new Exception("Diagnostic pane clipped.");
+                        if(arabic && (heading.RightToLeft!=RightToLeft.Yes || log.RightToLeft!=RightToLeft.No))throw new Exception("RTL test failed.");
+                    }
+                }
+            }
+        }
+        // Capture clean previews with real WinForms rendering on CI, after
+        // resetting all simulated fonts and sizes. No real invoice data.
+        scale=nativeScale;foreach(Control c in texts)c.Font=originalFonts[c];
+        ClientSize=new Size(Px(920),Px(800));state="Absent";expires="";
+        string preview=Environment.GetEnvironmentVariable("ZATCA_GUI_PREVIEW_DIR");
+        foreach(bool rtl in new[]{false,true}) {
+            arabic=rtl;Translate();LayoutContent();
+            if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true" && Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted" && !String.IsNullOrEmpty(preview)) {
+                using(var bitmap=new Bitmap(canvas.Width,canvas.Height)){
+                    canvas.DrawToBitmap(bitmap,new Rectangle(0,0,canvas.Width,canvas.Height));
+                    bitmap.Save(Path.Combine(preview,rtl?"UI-preview-ar.png":"UI-preview-en.png"),System.Drawing.Imaging.ImageFormat.Png);
+                }
+            }
+        }
+        if(Run("Status").ExitCode!=0) throw new Exception("Read-only status test failed.");
     }
 }

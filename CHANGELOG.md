@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0-beta.3
+
+- Fix clipped text and controls with measured font-aware layout and scrollable adaptive content.
+- Larger fonts, manually mirrored Arabic positions, and clearer About dialog.
+- Add multilingual viewport and DPI-equivalent layout tests. Relay engine unchanged.
+
+
 ## 1.0.0-beta.2
 
 - Standalone x64 WinForms manager (Arabic/English), targeting .NET Framework 4.5.1.

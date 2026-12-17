@@ -24,7 +24,8 @@ try{
     $arguments=@('/noconfig','/nostdlib+','/target:winexe','/platform:x64','/optimize+','/codepage:65001',"/win32manifest:$(Join-Path $PSScriptRoot 'app.manifest')","/resource:$zip,ZatcaPayload","/out:$exe")+$refsArgs+@((Join-Path $PSScriptRoot 'Program.cs'))
     & $csc @arguments
     if($LASTEXITCODE -ne 0 -or -not (Test-Path $exe)){throw 'GUI compilation failed.'}
+    $env:ZATCA_GUI_PREVIEW_DIR=$OutputDirectory
     $run=Start-Process -FilePath $exe -ArgumentList '--self-test' -Wait -PassThru
-    if($run.ExitCode -ne 0){throw 'GUI bilingual layout, embedded payload or status smoke test failed.'}
-    Write-Host 'PASS: x64 WinForms build against .NET Framework 4.5.1; embedded payload, English/Arabic forms and read-only status smoke test.'
+    if($run.ExitCode -ne 0){if(Test-Path (Join-Path $OutputDirectory 'layout-test-error.txt')){Get-Content (Join-Path $OutputDirectory 'layout-test-error.txt')};throw 'GUI layout test failed.'}
+    Write-Host 'PASS: x64 WinForms build against .NET Framework 4.5.1; 120 language, scaling, viewport and status layout cases; embedded payload and read-only status.'
 }finally{Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue}

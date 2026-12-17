@@ -1,4 +1,4 @@
-name: Build and publish bilingual GUI beta
+name: Build and publish stable release
 on:
   push:
     branches: [main]
@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: release-v1.0.0-beta.6
+  group: release-v1.0.0
   cancel-in-progress: true
 jobs:
   publish:
@@ -18,7 +18,7 @@ jobs:
     permissions:
       contents: write
     env:
-      RELEASE_TAG: v1.0.0-beta.6
+      RELEASE_TAG: v1.0.0
       ZATCA_DISPOSABLE_LAB: '1'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -76,7 +76,7 @@ jobs:
           }
           if(Get-ChildItem $check -Recurse -File | Where-Object {$_.Extension -in @('.key','.pfx','.p12') -or $_.Name -eq 'state.json'}){throw 'Unexpected secrets/state in archive.'}
           Get-ChildItem .\dist -File | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)" } | Set-Content .\dist\SHA256SUMS.txt -Encoding ASCII
-      - name: Publish prerelease
+      - name: Publish stable release
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
@@ -86,5 +86,5 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Unable to list releases.'}
           if(($existing | ConvertFrom-Json).tagName -contains $env:RELEASE_TAG){throw 'Release already exists; choose a new version.'}
           $assets=@(Get-ChildItem .\dist -File | ForEach-Object {$_.FullName})
-          & gh release create $env:RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --prerelease --title "ZATCA TLS Compatibility Tool $env:RELEASE_TAG" --notes-file docs/RELEASE-beta.6.md
+          & gh release create $env:RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --latest --title "ZATCA TLS Compatibility Tool $env:RELEASE_TAG" --notes-file docs/RELEASE-v1.0.0.md
           if($LASTEXITCODE -ne 0){throw 'Publication failed.'}

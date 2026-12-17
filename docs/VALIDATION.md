@@ -1,6 +1,6 @@
 # Validation and release readiness
 
-Status: **1.0.0-beta.1 — source preview, not production-certified.**
+Status: **1.0.0 — stable independent project release, not ZATCA/production-certified.** The maintainer reported successful operation on three Windows Server 2012 R2 installations on 17 December 2026. Exact OS build numbers and independent field logs were not supplied.
 
 | Check | Current evidence |
 | --- | --- |
@@ -8,15 +8,15 @@ Status: **1.0.0-beta.1 — source preview, not production-certified.**
 | Manually configured Nginx relay | Maintainer reported actual invoice synchronization resumed |
 | Uploaded vendor file integrity | Hashes checked; OpenSSL package digest matched official publisher metadata |
 | Local test certificate and exact public R46 fingerprint | Verified in the build environment with OpenSSL |
-| Hosted Windows Server 2022 lifecycle | [Passed](https://github.com/alsnaani/zatca-legacy-tls-bridge/actions/runs/50023975053): signed MSI preparation from a clean lab, verified GET 405, SYSTEM task, renewal, task stop/start, uninstall |
+| Hosted Windows Server 2022 lifecycle | [Passed](https://github.com/alsnaani/zatca-legacy-tls-bridge/actions/runs/50037909495): signed MSI preparation from a clean lab, verified GET 405, SYSTEM task, renewal, task stop/start, uninstall |
 | Official OpenSSL silent installation | Failed with 1603 / 1722 at vendor fipsinstall action; signed MSI administrative extraction succeeded; the corrected local CLI staging path also passed the full lifecycle run |
-| Automated scripts on Server 2012 R2 | Not yet run end-to-end |
+| Automated scripts on Server 2012 R2 | Maintainer-reported successful operation on three installations; OS build details not collected |
 | Reboot, automatic expiry-based renewal, rollback and repair | Pending; manual renewal, task restart and uninstall passed on Server 2022 |
 | Clearance endpoint and accounting reconciliation | Pending independent testing |
 | CI parser/config checks | [Passed](https://github.com/alsnaani/zatca-legacy-tls-bridge/actions/runs/50023975197) (17 December 2026) |
 | Independent Nginx TLS smoke test | [Passed](https://github.com/alsnaani/zatca-legacy-tls-bridge/actions/runs/50023975145): verified local TLS, disallowed path 404, real ZATCA GET 405; no system trust/hosts changes |
 
-## Required lab checklist
+## Additional validation checklist
 
 - [ ] Snapshot a clean Windows Server 2012 R2 x64 VM with the intended PowerShell version.
 - [ ] Verify file hashes, Authenticode publisher, Nginx vendor signing information.
@@ -32,4 +32,4 @@ Status: **1.0.0-beta.1 — source preview, not production-certified.**
 - [ ] Confirm no invoice data, auth headers, secrets, or private keys appear in logs or Git.
 - [ ] Document results with OS build, exact dependencies, and sanitized excerpts.
 
-The project CI checks Windows PowerShell parsing and configuration invariants without running privileged setup or touching ZATCA. A passing CI job is not evidence that an actual legacy server is compatible.
+Source CI checks parsing and configuration without API requests. The separate hosted integration and release workflows test privileged lifecycle operations using only an authorized diagnostic GET, not a real invoice. Field results on the three systems are reported by the maintainer.

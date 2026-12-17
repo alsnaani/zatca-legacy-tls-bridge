@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCopyright("Copyright (c) 2026 Ahmed Al-Sanaani")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.5.1")]
 [assembly: AssemblyProduct("ZATCA TLS Compatibility Tool")]
-[assembly: AssemblyVersion("1.0.0.6")]
-[assembly: AssemblyFileVersion("1.0.0.6")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
 
 internal static class Program
 {
@@ -106,8 +106,11 @@ internal sealed class Manager : Form
 {
     private readonly EmbeddedPayload payload;
     private readonly Dictionary<string, Button> buttons = new Dictionary<string, Button>();
-    private readonly Label heading, subtitle, credit, status, expiry, warning, diagnosticTitle, footer;
-    private readonly Button language, clear, about;
+    private readonly Label heading, subtitle, credit, status, expiry, warning, diagnosticTitle;
+    private readonly LinkLabel footer;
+    private const string SupportEmail = "alsnaani@gmail.com";
+    private const string ProductVersionText = "1.0.0";
+    private readonly Button language, clear, copyDetails, about;
     private readonly RichTextBox log;
     private readonly ProgressBar progress;
     private readonly Panel viewport, canvas, header, statusCard;
@@ -166,13 +169,18 @@ internal sealed class Manager : Form
 
         diagnosticTitle=LabelOf(12,ink,true);
         clear=MakeButton(Color.White,ink);
+        copyDetails=MakeButton(Color.White,green);
         log = new RichTextBox { ReadOnly=true, BackColor=Color.White, ForeColor=ink, Font=new Font("Tahoma",11), BorderStyle=BorderStyle.FixedSingle, DetectUrls=false, RightToLeft=RightToLeft.No, WordWrap=true };
         clear.Click += delegate { log.Clear(); };
+        copyDetails.Click += delegate { CopyDiagnosticDetails(); };
+        log.TextChanged += delegate { copyDetails.Enabled=log.TextLength>0; };
+        copyDetails.Enabled=false;
         progress = new ProgressBar { Style=ProgressBarStyle.Marquee, MarqueeAnimationSpeed=0, Visible=false };
-        footer=LabelOf(10,muted,false);
+        footer=new LinkLabel { Font=new Font("Tahoma",10), LinkColor=green, ActiveLinkColor=navy, VisitedLinkColor=green, AutoSize=false, UseMnemonic=false, RightToLeft=RightToLeft.No, TextAlign=ContentAlignment.MiddleLeft };
+        footer.LinkClicked+=delegate { OpenSupportEmail(); };
         about=MakeButton(Color.White,ink);
         about.Click+=delegate { ShowAbout(); };
-        canvas.Controls.AddRange(new Control[]{diagnosticTitle,clear,log,progress,footer,about});
+        canvas.Controls.AddRange(new Control[]{diagnosticTitle,copyDetails,clear,log,progress,footer,about});
         viewport.Resize += delegate { LayoutContent(); };
         Translate();
         Shown += async delegate { if(!selfTesting) await Perform("Status"); };
@@ -239,11 +247,23 @@ internal sealed class Manager : Form
                 y+=rowH+gap;
             }
             int clearW=Math.Max(Px(98),TextRenderer.MeasureText(clear.Text,clear.Font).Width+Px(20));
-            int labelW=inner-clearW-gap;
-            int headH=Math.Max(TextHeight(diagnosticTitle,labelW),ButtonHeight(clear,clearW));
-            diagnosticTitle.SetBounds(arabic ? m+clearW+gap : m,y,labelW,headH);
-            clear.SetBounds(arabic ? m : m+labelW+gap,y,clearW,headH);
-            y+=headH+gap;
+            int copyW=Math.Max(Px(138),TextRenderer.MeasureText(copyDetails.Text,copyDetails.Font).Width+Px(20));
+            int labelW=inner-clearW-copyW-2*gap;
+            if(labelW<Px(140)){
+                int labelH=TextHeight(diagnosticTitle,inner);
+                diagnosticTitle.SetBounds(m,y,inner,labelH); y+=labelH+gap;
+                copyW=(inner-gap)/2; clearW=inner-gap-copyW;
+                int h=Math.Max(ButtonHeight(copyDetails,copyW),ButtonHeight(clear,clearW));
+                copyDetails.SetBounds(arabic ? m+clearW+gap : m,y,copyW,h);
+                clear.SetBounds(arabic ? m : m+copyW+gap,y,clearW,h);
+                y+=h+gap;
+            }else{
+                int headH=Math.Max(TextHeight(diagnosticTitle,labelW),Math.Max(ButtonHeight(clear,clearW),ButtonHeight(copyDetails,copyW)));
+                diagnosticTitle.SetBounds(arabic ? m+clearW+copyW+2*gap : m,y,labelW,headH);
+                copyDetails.SetBounds(arabic ? m+clearW+gap : m+labelW+gap,y,copyW,headH);
+                clear.SetBounds(arabic ? m : m+labelW+copyW+2*gap,y,clearW,headH);
+                y+=headH+gap;
+            }
             int aboutW=Math.Max(Px(142),TextRenderer.MeasureText(about.Text,about.Font).Width+Px(20));
             int footW=inner-aboutW-gap;
             int footH=Math.Max(TextHeight(footer,footW),ButtonHeight(about,aboutW));
@@ -264,17 +284,17 @@ internal sealed class Manager : Form
         // transformations (these caused clipping in the earlier release).
         RightToLeft = RightToLeft.No;
         RightToLeftLayout = false;
-        foreach (var label in new[] {heading, subtitle, status, expiry, warning, diagnosticTitle, footer}) {
+        foreach (var label in new[] {heading, subtitle, status, expiry, warning, diagnosticTitle}) {
             label.RightToLeft = arabic ? RightToLeft.Yes : RightToLeft.No;
             // RTL controls interpret MiddleLeft in reading direction.
             label.TextAlign = ContentAlignment.MiddleLeft;
         }
         foreach(var b in buttons.Values) b.RightToLeft=arabic ? RightToLeft.Yes : RightToLeft.No;
-        clear.RightToLeft=about.RightToLeft=arabic ? RightToLeft.Yes : RightToLeft.No;
+        clear.RightToLeft=copyDetails.RightToLeft=about.RightToLeft=arabic ? RightToLeft.Yes : RightToLeft.No;
         heading.Text = T("ZATCA TLS Compatibility Tool", "أداة توافق الربط مع هيئة الزكاة");
         Text=heading.Text;
         credit.TextAlign=arabic ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
-        subtitle.Text = T("TLS connection compatibility for legacy systems  •  v1.0.0-beta.6", "معالجة مشكلات اتصال TLS للأنظمة القديمة  •  v1.0.0-beta.6");
+        subtitle.Text = T("TLS connection compatibility for legacy systems  •  v1.0.0", "معالجة مشكلات اتصال TLS للأنظمة القديمة  •  v1.0.0");
         language.Text = T("العربية", "English");
         buttons["Install"].Text = T("Install bridge", "تثبيت الربط");
         buttons["Verify"].Text = T("Test connection", "فحص الربط");
@@ -285,10 +305,42 @@ internal sealed class Manager : Form
         warning.Text = T("Local TLS bridge; does not renew CSID. Pause invoice synchronization before changes.", "وسيط TLS محلي، لا يجدد شهادة CSID. أوقف مزامنة الفواتير قبل إجراء التغييرات.");
         diagnosticTitle.Text = T("Operation details", "تفاصيل العملية");
         clear.Text = T("Clear", "مسح");
+        copyDetails.Text=T("Copy details", "نسخ الخطأ");
         about.Text = T("About", "حول البرنامج");
-        footer.Text = T("Beta • Server 2012 R2 x64 • Lab: Server 2022", "نسخة تجريبية • Server 2012 R2 x64 • الاختبار: Server 2022");
+        footer.Text="Support: " + SupportEmail;
+        footer.RightToLeft=RightToLeft.No;
+        footer.TextAlign=arabic?ContentAlignment.MiddleRight:ContentAlignment.MiddleLeft;
         log.RightToLeft = RightToLeft.No;
         UpdateState();
+    }
+    private string DiagnosticReport(string details)
+    {
+        return "ZATCA TLS Compatibility Tool — " + ProductVersionText + "\r\n" +
+            "Diagnostic report (review and remove sensitive information before sharing)\r\n" +
+            "Windows version reported by application: " + Environment.OSVersion.VersionString + "\r\n" +
+            "Date: " + DateTimeOffset.Now.ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture) +
+            "\r\n\r\n" + details;
+    }
+    private void CopyDiagnosticDetails()
+    {
+        if(String.IsNullOrWhiteSpace(log.Text))return;
+        try {
+            Clipboard.SetText(DiagnosticReport(log.Text),TextDataFormat.UnicodeText);
+            MessageBox.Show(this,T("Details copied. Review and remove any sensitive data, then paste them into an email to "+SupportEmail+". Nothing was sent automatically.",
+                "تم نسخ التفاصيل. راجعها واحذف أي بيانات حساسة، ثم الصقها في رسالة إلى "+SupportEmail+". لم يتم إرسال أي بيانات تلقائيًا."),T("Copied","تم النسخ"),MessageBoxButtons.OK,MessageBoxIcon.Information);
+        } catch(Exception) {
+            log.Focus();log.SelectAll();
+            MessageBox.Show(this,T("The clipboard was unavailable. Select or copy the text manually (Ctrl+C).","تعذر الوصول للحافظة. انسخ النص يدويًا باستخدام Ctrl+C."),T("Copy details","نسخ الخطأ"),MessageBoxButtons.OK,MessageBoxIcon.Warning);
+        }
+    }
+    private void OpenSupportEmail()
+    {
+        try {
+            // Open a draft only; never put diagnostics in a URL or transmit them.
+            Process.Start("mailto:"+SupportEmail+"?subject="+Uri.EscapeDataString("ZATCA TLS Compatibility Tool - Support"));
+        }catch {
+            MessageBox.Show(this,T("Send your reviewed diagnostic message to: ","أرسل تفاصيل الخطأ بعد مراجعتها إلى: ")+SupportEmail,T("Technical support","الدعم الفني"),MessageBoxButtons.OK,MessageBoxIcon.Information);
+        }
     }
     private void ShowAbout()
     {
@@ -298,11 +350,13 @@ internal sealed class Manager : Form
             title.RightToLeft=arabic?RightToLeft.Yes:RightToLeft.No;
             var details=LabelOf(12,muted,false);
             details.RightToLeft=arabic?RightToLeft.Yes:RightToLeft.No;
-            details.Text=T("Developer: Ahmed Al-Sanaani\r\nVersion: 1.0.0-beta.6 • MIT • Independent project","المطور: أحمد الصنعاني\r\nالإصدار: 1.0.0-beta.6 • MIT • مشروع مستقل");
+            details.Text=T("Developer: Ahmed Al-Sanaani\r\nVersion: 1.0.0 • MIT • Independent project","المطور: أحمد الصنعاني\r\nالإصدار: 1.0.0 • MIT • مشروع مستقل");
+            var email=new LinkLabel { Font=new Font("Tahoma",11),Text=SupportEmail,TextAlign=ContentAlignment.MiddleCenter,RightToLeft=RightToLeft.No };
+            email.LinkClicked+=delegate { OpenSupportEmail(); };
             var link=new LinkLabel { Font=new Font("Tahoma",11),Text=T("Project source and support on GitHub","الكود المصدري والدعم على GitHub"),TextAlign=ContentAlignment.MiddleCenter };
             link.LinkClicked+=delegate { try { Process.Start("https://github.com/alsnaani/zatca-legacy-tls-bridge"); } catch(Exception ex) { MessageBox.Show(dialog,ex.Message); } };
             var close=MakeButton(Color.White,ink); close.Text=T("Close","إغلاق"); close.DialogResult=DialogResult.OK;
-            foreach(Control c in new Control[]{title,details,link,close}) {
+            foreach(Control c in new Control[]{title,details,email,link,close}) {
                 int h=c==close?ButtonHeight(close,w-2*m):TextHeight(c,w-2*m)+Px(10);
                 c.SetBounds(m,y,w-2*m,h); dialog.Controls.Add(c); y+=h+Px(8);
             }
@@ -391,8 +445,8 @@ internal sealed class Manager : Form
         // Simulate common display-scale factors using equivalent scaled fonts.
         selfTesting=true;
         CreateControl();
-        var allLabels=new[]{heading,subtitle,credit,status,expiry,warning,diagnosticTitle,footer};
-        var allButtons=new List<Button>(buttons.Values){language,clear,about};
+        var allLabels=new Label[]{heading,subtitle,credit,status,expiry,warning,diagnosticTitle,footer};
+        var allButtons=new List<Button>(buttons.Values){language,clear,copyDetails,about};
         var texts=new List<Control>(allLabels); texts.AddRange(allButtons);
         var originalFonts=new Dictionary<Control,Font>();
         foreach(Control c in texts) originalFonts[c]=c.Font;
@@ -421,6 +475,16 @@ internal sealed class Manager : Form
                 }
             }
         }
+        // Exercise the report text and enable/disable behavior without accessing
+        // a real clipboard or opening an email client in CI.
+        log.Clear();
+        if(copyDetails.Enabled)throw new Exception("Copy must be disabled for an empty diagnostic pane.");
+        log.Text="TEST ERROR: synthetic sample only";
+        if(!copyDetails.Enabled || !DiagnosticReport(log.Text).Contains("TEST ERROR: synthetic sample only") ||
+            !DiagnosticReport(log.Text).Contains(ProductVersionText) || !footer.Text.Contains(SupportEmail))
+            throw new Exception("Support report or contact test failed.");
+        log.Clear();
+        if(copyDetails.Enabled)throw new Exception("Copy remained enabled after clearing details.");
         // Capture clean previews with real WinForms rendering on CI, after
         // resetting all simulated fonts and sizes. No real invoice data.
         scale=nativeScale;foreach(Control c in texts)c.Font=originalFonts[c];

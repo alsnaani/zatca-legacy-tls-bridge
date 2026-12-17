@@ -1,9 +1,9 @@
 # ZATCA TLS Compatibility Tool
 
-**Graphical beta:** [Download the standalone bilingual EXE](https://github.com/alsnaani/zatca-legacy-tls-bridge/releases/tag/v1.0.0-beta.6) (x64, .NET Framework 4.5.1, Windows Desktop Experience). No dependency download or ZIP extraction is needed for the EXE. The portable ZIP/Setup.cmd remains available. The EXE is unsigned; verify its SHA-256. Server 2012 R2 testing is still pending.
+**Stable release 1.0.0:** [Download the standalone bilingual EXE](https://github.com/alsnaani/zatca-legacy-tls-bridge/releases/tag/v1.0.0) (x64, .NET Framework 4.5.1, Windows Desktop Experience). No dependency download or ZIP extraction is needed for the EXE. The portable ZIP/Setup.cmd remains available. The EXE is unsigned; verify its SHA-256.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Status: beta](https://img.shields.io/badge/status-beta-orange.svg)](CHANGELOG.md)
+[![Release: 1.0.0](https://img.shields.io/badge/release-1.0.0-green.svg)](https://github.com/alsnaani/zatca-legacy-tls-bridge/releases/tag/v1.0.0)
 [![Platform](https://img.shields.io/badge/target-Windows%20Server%202012%20R2-0078D4.svg)](docs/VALIDATION.md)
 
 **A local TLS compatibility bridge for legacy ERP integrations with Saudi Arabia's ZATCA Fatoora invoice APIs — without changing application source code.**
@@ -11,7 +11,7 @@
 [العربية](README.ar.md) · [Installation](#quick-start) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Security](SECURITY.md) · [Validation](docs/VALIDATION.md) · [Release guide](docs/RELEASING.md)
 
 > [!WARNING]
-> **Beta, independent community project.** The manually configured bridge worked in the maintainer's reported environment. The automated relay lifecycle passed on a GitHub-hosted Windows Server 2022 VM; validation on Windows Server 2012 R2 is still required. This is not official ZATCA software, is not a native Schannel update, and does not make an end-of-support operating system secure. Migrate to a supported OS when possible.
+> **Independent community software.** The maintainer reports successful operation on three Windows Server 2012 R2 installations. This is a stable project release, not official ZATCA software or a native Schannel update. It does not make an end-of-support operating system secure. Migrate to a supported OS when possible; see [validation](docs/VALIDATION.md) for the scope of testing.
 
 ## Why this exists
 
@@ -100,6 +100,10 @@ docs/                     Dependencies, troubleshooting, validation
 tests/                    Offline parser/configuration checks
 .github/                  CI and contribution templates
 ```
+
+## Technical support
+
+Email: **[alsnaani@gmail.com](mailto:alsnaani@gmail.com)** (Ahmed Al-Sanaani). Use **Copy details** in the application, review and redact the report, then paste it into your email. The tool does not send logs automatically. Do not send customer invoice contents, keys, credentials, CSID secrets or tax identifiers.
 
 ## Contributing
 

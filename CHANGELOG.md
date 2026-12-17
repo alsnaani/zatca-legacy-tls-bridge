@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.0 — 2026-12-17
+
+- First stable independent project release after maintainer-reported successful operation on three Windows Server 2012 R2 installations.
+- Add bilingual Copy details / نسخ الخطأ action and support email alsnaani@gmail.com.
+- Remove beta and hosted test-system labels from the main interface; preserve the relay engine, repaired legacy TCP port ownership and verified TLS policy.
+- Diagnostics remain local until the user reviews and manually sends them.
+
+
 ## 1.0.0-beta.6
 
 - Fix a reported legacy-server installation rollback caused by missing Get-NetTCPConnection OwningProcess.

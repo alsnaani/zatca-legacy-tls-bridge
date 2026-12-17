@@ -2,7 +2,7 @@
 
 ## Supported status
 
-This is a **beta compatibility workaround**, not a supported OS security update or a ZATCA-certified solution. Prefer migrating the ERP workload to a supported operating system. Do not deploy the beta to production before isolated testing and your organization's approval.
+This is an **independent compatibility workaround**, not a supported OS security update or a ZATCA-certified solution. Prefer migrating the ERP workload to a supported operating system. Test the stable release in an isolated environment and obtain your organization's approval before production deployment.
 
 ## Threat model and boundaries
 
@@ -19,3 +19,5 @@ This is a **beta compatibility workaround**, not a supported OS security update 
 Use [GitHub private vulnerability reporting](https://github.com/alsnaani/zatca-legacy-tls-bridge/security/advisories/new) if enabled, or contact the maintainer privately through an existing trusted channel. Do not post exploitable details in public issues before a fix is coordinated.
 
 Never include invoice XML, taxpayer identifiers, credentials, CSID secrets, private keys, AnyDesk identifiers or unredacted customer logs. Provide the affected version, environment, minimal reproduction and impact.
+
+For general installation/support errors, email [alsnaani@gmail.com](mailto:alsnaani@gmail.com) after reviewing and redacting copied diagnostics. The GUI does not transmit logs automatically.

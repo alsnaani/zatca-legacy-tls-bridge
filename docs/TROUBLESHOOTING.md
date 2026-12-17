@@ -19,7 +19,7 @@ An ordinary direct GET to the Fatoora reporting endpoint may return HTTP 405 (ex
 The tool will not stop an existing server or rewrite a non-managed hosts entry. Schedule a maintenance window, inventory the previous setup and its startup task, and migrate or remove it using the original documented procedure. Do not kill unknown processes. This release has no automatic migration from the manually configured relay.
 
 ## Missing OwningProcess during setup
-If beta.5 rolls back with “The property 'OwningProcess' cannot be found on this object”, use beta.6 on the affected server. The new ownership checker does not require the NetTCPIP CIM OwningProcess field. For a read-only check, run `netstat -ano` and inspect which process owns a listener on TCP 443. Do not stop a process or delete certificates merely because it appears in the list. If the GUI shows a conflict or incomplete managed state after rollback, inspect the existing configuration before retrying. Do not reinstall a working branch just to apply this fix.
+If beta.5 rolls back with “The property 'OwningProcess' cannot be found on this object”, use v1.0.0 or later on the affected server. The new ownership checker does not require the NetTCPIP CIM OwningProcess field. For a read-only check, run `netstat -ano` and inspect which process owns a listener on TCP 443. Do not stop a process or delete certificates merely because it appears in the list. If the GUI shows a conflict or incomplete managed state after rollback, inspect the existing configuration before retrying. Do not reinstall a working branch just to apply this fix.
 
 ## Download or Authenticode error
 
@@ -43,3 +43,7 @@ If certificate rotation or rollback fails, take the relay out of service during 
 ## Remove
 
 Use Setup.cmd → option 4 and type REMOVE. Removal attempts to gracefully drain the managed relay, removes only its own hosts entry and generated certificates, and unregisters its own task. The original OpenSSL installation is intentionally left intact. Direct TLS may still fail on the original unsupported OS. If cleanup is incomplete, inspect records and restore from your snapshot instead of deleting all root certificates or services.
+
+## Contact support
+
+If a setup or maintenance operation fails, use **Copy details** (نسخ الخطأ) and review the copied report. Remove any customer or secret information, then send it manually to **[alsnaani@gmail.com](mailto:alsnaani@gmail.com)**. Clicking the support email opens a draft without diagnostic data. No automatic log upload is performed.

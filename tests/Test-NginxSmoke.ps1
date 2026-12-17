@@ -29,25 +29,22 @@ function Invoke-SSL([string[]]$a){
     $result
 }
 function Test-LocalGet([string]$path,[int]$expectedStatus,[string]$serverName=$HostName){
-    $psi=New-Object Diagnostics.ProcessStartInfo
-    $psi.FileName=$ssl
-    $psi.Arguments='s_client -connect 127.0.0.1:18443 -servername '+$HostName+' -tls1_2 -cipher ECDHE-RSA-AES128-SHA256 -verify_return_error -verify_hostname '+$HostName+' -CAfile "'+(Join-Path $private 'local.crt')+'" -quiet -ign_eof -ignore_unexpected_eof'
-    $psi.UseShellExecute=$false; $psi.RedirectStandardInput=$true; $psi.RedirectStandardOutput=$true; $psi.RedirectStandardError=$true; $psi.CreateNoWindow=$true
-    $proc=New-Object Diagnostics.Process; $proc.StartInfo=$psi
-    try{
-        [void]$proc.Start()
-        $stdout=$proc.StandardOutput.ReadToEndAsync(); $stderr=$proc.StandardError.ReadToEndAsync()
-        $proc.StandardInput.Write("GET $path HTTP/1.1`r`nHost: $serverName`r`nConnection: close`r`nAccept: application/json`r`n`r`n")
-        $proc.StandardInput.Close()
-        if(-not $proc.WaitForExit(60000)){ $proc.Kill(); throw 'TLS GET timed out' }
-        $out=$stdout.Result
-        if($proc.ExitCode -ne 0){throw ('TLS client failed: '+$stderr.Result)}
-        if($out -notmatch '^HTTP/1\.[01] (\d{3})\b'){throw 'No HTTP response after TLS handshake'}
-        $code=[int]$Matches[1]
-        Write-Host "Verified TLS 1.2 request to $path returned HTTP $code"
-        if($code -ne $expectedStatus){throw "Expected HTTP $expectedStatus, received $code"}
-        if($expectedStatus -eq 405 -and $out -notmatch 'Only the POST method is supported'){throw 'Unexpected GET diagnostic response'}
-    }finally{$proc.Dispose()}
+    # curl constructs the HTTP request, avoiding text encoding and CRLF conversion
+    # differences in the Windows openssl s_client console input stream.
+    $curl=Join-Path $env:ProgramFiles 'Git\mingw64\bin\curl.exe'
+    if(-not (Test-Path $curl)){$curl=Join-Path $env:SystemRoot 'System32\curl.exe'}
+    if(-not (Test-Path $curl)){throw 'curl client unavailable'}
+    $body=Join-Path $Root 'body.txt'
+    $previous=$ErrorActionPreference; $ErrorActionPreference='Continue'
+    try {
+        $raw=& $curl --silent --show-error --noproxy '*' --http1.1 --tlsv1.2 --tls-max 1.2 --cacert (Join-Path $private 'local.crt') --connect-to ($HostName+':443:127.0.0.1:18443') --max-time 60 --output $body --write-out '%{http_code}' ('https://'+$HostName+$path) 2>&1
+        $status=$LASTEXITCODE
+    }finally{$ErrorActionPreference=$previous}
+    if($status -ne 0){throw ('Verified TLS curl client failed: '+($raw | Out-String))}
+    $code=[int](($raw | Out-String).Trim())
+    Write-Host "Verified TLS 1.2 request to $path returned HTTP $code"
+    if($code -ne $expectedStatus){throw "Expected HTTP $expectedStatus, received $code"}
+    if($expectedStatus -eq 405 -and (Get-Content $body -Raw) -notmatch 'Only the POST method is supported'){throw 'Unexpected GET diagnostic response'}
 }
 $nginx=Join-Path $Root 'nginx.exe'
 $nginxArgs='-p "'+($Root.Replace('\','/')+'/')+'" -c conf/relay.conf'

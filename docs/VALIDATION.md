@@ -11,7 +11,7 @@ Status: **1.0.0-beta.1 — source preview, not production-certified.**
 | Automated scripts on Server 2012 R2 | Not yet run end-to-end |
 | Automated startup/reboot, renewal, rollback, repair and removal | Pending lab testing |
 | Clearance endpoint and accounting reconciliation | Pending independent testing |
-| CI parser/config checks | Workflow provided; not an installation or live API test |
+| CI parser/config checks | [Initial Windows CI run passed](https://github.com/alsnaani/zatca-legacy-tls-bridge/actions/runs/50021574410) (17 December 2026); not an installation or live API test |
 
 ## Required lab checklist
 

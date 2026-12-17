@@ -6,7 +6,7 @@
 
 **A local TLS compatibility bridge for legacy ERP integrations with Saudi Arabia's ZATCA Fatoora invoice APIs — without changing application source code.**
 
-[العربية](README.ar.md) · [Installation](#quick-start) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Security](SECURITY.md) · [Validation](docs/VALIDATION.md)
+[العربية](README.ar.md) · [Installation](#quick-start) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Security](SECURITY.md) · [Validation](docs/VALIDATION.md) · [Release guide](docs/RELEASING.md)
 
 > [!WARNING]
 > **Beta, independent community project.** The manually configured bridge worked in the maintainer's reported environment. The automated installer, restart supervision and certificate rotation still require a test on Windows Server 2012 R2. This is not official ZATCA software, is not a native Schannel update, and does not make an end-of-support operating system secure. Migrate to a supported OS when possible.

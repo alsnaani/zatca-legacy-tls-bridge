@@ -15,3 +15,6 @@ jobs:
       - name: Parse and validate configuration (offline)
         shell: powershell
         run: .\tests\Test-Source.ps1
+      - name: Test legacy-compatible port ownership
+        shell: powershell
+        run: .\tests\Test-PortOwnership.ps1

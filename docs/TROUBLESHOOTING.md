@@ -18,6 +18,9 @@ An ordinary direct GET to the Fatoora reporting endpoint may return HTTP 405 (ex
 
 The tool will not stop an existing server or rewrite a non-managed hosts entry. Schedule a maintenance window, inventory the previous setup and its startup task, and migrate or remove it using the original documented procedure. Do not kill unknown processes. This release has no automatic migration from the manually configured relay.
 
+## Missing OwningProcess during setup
+If beta.5 rolls back with “The property 'OwningProcess' cannot be found on this object”, use beta.6 on the affected server. The new ownership checker does not require the NetTCPIP CIM OwningProcess field. For a read-only check, run `netstat -ano` and inspect which process owns a listener on TCP 443. Do not stop a process or delete certificates merely because it appears in the list. If the GUI shows a conflict or incomplete managed state after rollback, inspect the existing configuration before retrying. Do not reinstall a working branch just to apply this fix.
+
 ## Download or Authenticode error
 
 Use offline preparation on a modern supported Windows PC, inspect the official vendor signature/hash and transfer the full folder. If the target cannot validate the official OpenSSL signature, resolve the certificate trust or do not install. Never disable certificate validation.

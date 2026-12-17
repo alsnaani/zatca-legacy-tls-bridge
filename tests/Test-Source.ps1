@@ -3,7 +3,7 @@
 $ErrorActionPreference='Stop'
 $repoRoot=Split-Path -Parent $PSScriptRoot
 $asts=@{}
-foreach($name in @('Relay.ps1','Prepare-Payload.ps1','tests\Test-Source.ps1','gui\Build.ps1')){
+foreach($name in @('Relay.ps1','Prepare-Payload.ps1','tests\Test-Source.ps1','tests\Test-PortOwnership.ps1','gui\Build.ps1')){
     $tokens=$null; $errors=$null
     $path=Join-Path $repoRoot $name
     $ast=[System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)

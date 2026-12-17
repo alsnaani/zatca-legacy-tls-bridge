@@ -17,7 +17,7 @@ $Utf8=New-Object System.Text.UTF8Encoding($false)
 $Latin=[Text.Encoding]::GetEncoding(28591)
 $Pin='4FA3126D8D3A11D1C4855A4F807CBAD6CF919D3A5A88B03BEA2C6372D93C40C9'
 $AdminSid='S-1-5-32-544'; $SystemSid='S-1-5-18'
-# Source version: 1.0.0-beta.2 (Windows Server 2012 R2 target; lab validation required)
+# Source version: 1.0.0-beta.6 (Windows Server 2012 R2 target; lab validation required)
 
 function Assert-Admin {
     $id=[Security.Principal.WindowsIdentity]::GetCurrent()
@@ -328,11 +328,46 @@ function Nginx-Command([string]$argsText){
 function Owned-Nginx {
     return @(Get-CimInstance Win32_Process -Filter "Name='nginx.exe'" -ErrorAction Stop | Where-Object {$_.ExecutablePath -and $_.ExecutablePath -ieq $Nginx})
 }
-function Port-Listeners {return @(Get-NetTCPConnection -LocalPort 443 -State Listen -ErrorAction SilentlyContinue)}
+# Server 2012 R2's NetTCPIP CIM provider can omit OwningProcess. Use the
+# Framework listener snapshot and the OS-supplied numeric PID table instead.
+# Never infer that a port is free from a failed or incomplete owner lookup.
+function Convert-ListenerRows([string[]]$Lines,[Net.IPEndPoint[]]$Endpoints,[int]$Port) {
+    $rows=@()
+    foreach($line in $Lines){
+        # netstat -ano numeric TCP endpoints; the connection state is localized.
+        $m=[regex]::Match($line,'^\s*TCP\s+(?<local>\S+)\s+(?<remote>\S+)\s+.+?\s+(?<owner>\d+)\s*$',[Text.RegularExpressions.RegexOptions]::IgnoreCase)
+        if(-not $m.Success){continue}
+        if($m.Groups['remote'].Value -notmatch '^(?:0[.]0[.]0[.]0:0|\[::\]:0)$'){continue}
+        $ep=[regex]::Match($m.Groups['local'].Value,'^(?:\[(?<v6>[^\]]+)\]|(?<v4>[^:]+)):(?<port>\d+)$')
+        if(-not $ep.Success -or $ep.Groups['port'].Value -ne [string]$Port){continue}
+        $address=if($ep.Groups['v6'].Success){$ep.Groups['v6'].Value}else{$ep.Groups['v4'].Value}
+        [Net.IPAddress]$ip=$null
+        [uint32]$owner=0
+        if(-not [Net.IPAddress]::TryParse($address,[ref]$ip) -or -not [uint32]::TryParse($m.Groups['owner'].Value,[ref]$owner)){continue}
+        $rows+= [PSCustomObject]@{LocalAddress=$ip.IPAddressToString;LocalPort=$Port;OwningProcess=$owner}
+    }
+    foreach($endpoint in @($Endpoints | Where-Object {$_.Port -eq $Port})){
+        $owners=@($rows | Where-Object {$_.LocalAddress -eq $endpoint.Address.IPAddressToString})
+        if($owners.Count -eq 0){throw "Unable to verify owner of TCP listener $endpoint. No unknown listener will be treated as free."}
+        # Preserve every matching owner. If netstat includes a bound or
+        # shared socket too, the conservative result is a conflict.
+        $owners | Select-Object LocalAddress,LocalPort,OwningProcess -Unique
+    }
+}
+function Port-Listeners([int]$Port=443) {
+    $endpoints=@([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object {$_.Port -eq $Port})
+    if($endpoints.Count -eq 0){return}
+    $exe=Join-Path $env:SystemRoot 'System32\netstat.exe'
+    $lines=@(& $exe -ano)
+    if($LASTEXITCODE -ne 0){throw "netstat failed while checking TCP port $Port (exit $LASTEXITCODE). Refusing to assume the port is free."}
+    Convert-ListenerRows $lines $endpoints $Port
+}
 function Running {
     $owned=@(Owned-Nginx | ForEach-Object {$_.ProcessId})
     $listeners=@(Port-Listeners)
-    return (@($listeners | Where-Object {$_.LocalAddress -eq '127.0.0.1' -and $_.OwningProcess -in $owned}).Count -gt 0)
+    if($listeners.Count -eq 0){return $false}
+    # All listeners on 443 must belong to our own managed loopback relay.
+    return (@($listeners | Where-Object {$_.LocalAddress -eq '127.0.0.1' -and $_.OwningProcess -in $owned}).Count -eq $listeners.Count)
 }
 function Start-Relay {
     if(Running){return}

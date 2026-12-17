@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCopyright("Copyright (c) 2026 Ahmed Al-Sanaani")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.5.1")]
 [assembly: AssemblyProduct("ZATCA TLS Compatibility Tool")]
-[assembly: AssemblyVersion("1.0.0.5")]
-[assembly: AssemblyFileVersion("1.0.0.5")]
+[assembly: AssemblyVersion("1.0.0.6")]
+[assembly: AssemblyFileVersion("1.0.0.6")]
 
 internal static class Program
 {
@@ -274,7 +274,7 @@ internal sealed class Manager : Form
         heading.Text = T("ZATCA TLS Compatibility Tool", "أداة توافق الربط مع هيئة الزكاة");
         Text=heading.Text;
         credit.TextAlign=arabic ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
-        subtitle.Text = T("TLS connection compatibility for legacy systems  •  v1.0.0-beta.5", "معالجة مشكلات اتصال TLS للأنظمة القديمة  •  v1.0.0-beta.5");
+        subtitle.Text = T("TLS connection compatibility for legacy systems  •  v1.0.0-beta.6", "معالجة مشكلات اتصال TLS للأنظمة القديمة  •  v1.0.0-beta.6");
         language.Text = T("العربية", "English");
         buttons["Install"].Text = T("Install bridge", "تثبيت الربط");
         buttons["Verify"].Text = T("Test connection", "فحص الربط");
@@ -298,7 +298,7 @@ internal sealed class Manager : Form
             title.RightToLeft=arabic?RightToLeft.Yes:RightToLeft.No;
             var details=LabelOf(12,muted,false);
             details.RightToLeft=arabic?RightToLeft.Yes:RightToLeft.No;
-            details.Text=T("Developer: Ahmed Al-Sanaani\r\nVersion: 1.0.0-beta.5 • MIT • Independent project","المطور: أحمد الصنعاني\r\nالإصدار: 1.0.0-beta.5 • MIT • مشروع مستقل");
+            details.Text=T("Developer: Ahmed Al-Sanaani\r\nVersion: 1.0.0-beta.6 • MIT • Independent project","المطور: أحمد الصنعاني\r\nالإصدار: 1.0.0-beta.6 • MIT • مشروع مستقل");
             var link=new LinkLabel { Font=new Font("Tahoma",11),Text=T("Project source and support on GitHub","الكود المصدري والدعم على GitHub"),TextAlign=ContentAlignment.MiddleCenter };
             link.LinkClicked+=delegate { try { Process.Start("https://github.com/alsnaani/zatca-legacy-tls-bridge"); } catch(Exception ex) { MessageBox.Show(dialog,ex.Message); } };
             var close=MakeButton(Color.White,ink); close.Text=T("Close","إغلاق"); close.DialogResult=DialogResult.OK;

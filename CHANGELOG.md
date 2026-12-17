@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0-beta.6
+
+- Fix a reported legacy-server installation rollback caused by missing Get-NetTCPConnection OwningProcess.
+- Cross-check TCP listener endpoints via .NET Framework and numeric netstat PID output, independently of localized connection-state labels. Reject incomplete owner information or any unrelated listener.
+- Add IPv4/IPv6 parser, fail-closed, and real loopback ownership tests; preserve the UI and TLS policy.
+
+
 ## 1.0.0-beta.5
 
 - Display “Developed by Ahmed Al-Sanaani” in the header of both Arabic and English interfaces.

@@ -14,7 +14,9 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("ZATCA Legacy TLS Bridge")]
 [assembly: AssemblyDescription("Independent local TLS compatibility bridge manager")]
-[assembly: AssemblyCompany("Ahmed Al-Sanaani")]
+[assembly: AssemblyCompany("Ahmed Mohammed Ali Al-Sanaani")]
+[assembly: AssemblyCopyright("Copyright (c) 2026 Ahmed Mohammed Ali Al-Sanaani")]
+[assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.5.1")]
 [assembly: AssemblyProduct("ZATCA Legacy TLS Bridge")]
 [assembly: AssemblyVersion("1.0.0.2")]
 [assembly: AssemblyFileVersion("1.0.0.2")]
@@ -100,7 +102,7 @@ internal sealed class Manager : Form
     private readonly EmbeddedPayload payload;
     private readonly Dictionary<string, Button> buttons = new Dictionary<string, Button>();
     private readonly Label heading, subtitle, status, expiry, warning, diagnosticTitle, footer;
-    private readonly Button language, clear;
+    private readonly Button language, clear, about;
     private readonly RichTextBox log;
     private readonly ProgressBar progress;
     private readonly TableLayoutPanel root, actionGrid;
@@ -163,10 +165,13 @@ internal sealed class Manager : Form
         logHeader.Controls.Add(diagnosticTitle, 0, 0); logHeader.Controls.Add(clear, 1, 0); root.Controls.Add(logHeader, 0, 4);
         log = new RichTextBox { Dock = DockStyle.Fill, ReadOnly = true, BackColor = Color.White, ForeColor = ink, Font = new Font("Consolas", 10), BorderStyle = BorderStyle.FixedSingle, DetectUrls = false, RightToLeft = RightToLeft.No };
         root.Controls.Add(log, 0, 5);
-        var bottom = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        var bottom = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2 };
+        bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100)); bottom.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,100));
         bottom.RowStyles.Add(new RowStyle(SizeType.Absolute, 8)); bottom.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         progress = new ProgressBar { Dock = DockStyle.Fill, Style = ProgressBarStyle.Marquee, MarqueeAnimationSpeed = 0, Visible = false };
-        footer = LabelOf(9, muted, false); bottom.Controls.Add(progress, 0, 0); bottom.Controls.Add(footer, 0, 1); root.Controls.Add(bottom, 0, 6);
+        footer = LabelOf(9, muted, false); bottom.Controls.Add(progress, 0, 0); bottom.SetColumnSpan(progress, 2); bottom.Controls.Add(footer, 0, 1);
+        about = new Button { Dock = DockStyle.Fill, FlatStyle = FlatStyle.Flat, BackColor = Color.White, Margin = new Padding(3) };
+        about.Click += delegate { ShowAbout(); }; bottom.Controls.Add(about,1,1); root.Controls.Add(bottom, 0, 6);
         Translate();
         Shown += async delegate { await Perform("Status"); };
         FormClosing += delegate(object sender, FormClosingEventArgs e) { if (busy) { e.Cancel = true; MessageBox.Show(this, T("Please wait for the operation to finish.", "يرجى الانتظار حتى تنتهي العملية.")); } };
@@ -192,9 +197,25 @@ internal sealed class Manager : Form
         warning.Text = T("Local relay only. Certificate validation stays enabled. This does not renew the ZATCA CSID. Pause invoice synchronization during changes.", "الوسيط محلي فقط، والتحقق من الشهادات مفعّل. لا تجدد الأداة شهادة CSID الخاصة بالهيئة. أوقف مزامنة الفواتير أثناء التغييرات.");
         diagnosticTitle.Text = T("Operation details (engine output)", "تفاصيل العملية (مخرجات المحرك)");
         clear.Text = T("Clear", "مسح");
+        about.Text = T("About", "حول البرنامج");
         footer.Text = T("Experimental • Server 2012 R2 x64 target • Tested on Server 2022", "إصدار تجريبي • يستهدف Server 2012 R2 x64 • اختُبر على Server 2022");
         log.RightToLeft = RightToLeft.No;
         UpdateState();
+    }
+    private void ShowAbout()
+    {
+        using (var dialog = new Form { Text = T("About this project", "حول المشروع"), StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false, ClientSize = new Size(460, 225), Font = Font, RightToLeft = arabic ? RightToLeft.Yes : RightToLeft.No, RightToLeftLayout = arabic }) {
+            var panel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(16) };
+            panel.RowStyles.Add(new RowStyle(SizeType.Absolute,42)); panel.RowStyles.Add(new RowStyle(SizeType.Absolute,72)); panel.RowStyles.Add(new RowStyle(SizeType.Absolute,38)); panel.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            var title = LabelOf(14,ink,true); title.Text="ZATCA Legacy TLS Bridge";
+            var details = LabelOf(10,muted,false);
+            details.Text = T("Developer: Ahmed Mohammed Ali Al-Sanaani\r\nVersion: 1.0.0-beta.2 • MIT • Independent project", "المطور: أحمد محمد علي الصنعاني\r\nالإصدار: 1.0.0-beta.2 • MIT • مشروع مستقل");
+            var link = new LinkLabel { Dock = DockStyle.Fill, Text = T("Project source and support on GitHub", "الكود المصدري والدعم على GitHub"), TextAlign = ContentAlignment.MiddleCenter };
+            link.LinkClicked += delegate { try { Process.Start("https://github.com/alsnaani/zatca-legacy-tls-bridge"); } catch (Exception ex) { MessageBox.Show(dialog,ex.Message); } };
+            var close = new Button { Text=T("Close","إغلاق"), Dock=DockStyle.Fill, DialogResult=DialogResult.OK };
+            panel.Controls.Add(title,0,0); panel.Controls.Add(details,0,1); panel.Controls.Add(link,0,2); panel.Controls.Add(close,0,3); dialog.Controls.Add(panel); dialog.AcceptButton=close;
+            dialog.ShowDialog(this);
+        }
     }
     private void UpdateState()
     {

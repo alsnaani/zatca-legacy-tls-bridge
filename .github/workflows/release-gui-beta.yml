@@ -46,6 +46,7 @@ jobs:
             if($LASTEXITCODE -ne 1 -or ($output -join ' ') -notmatch 'Explicit confirmation required'){throw "Confirmation guard failed: $mode"}
           }
           Write-Host 'PASS: noninteractive mutations require explicit confirmation.'
+          exit 0
       - name: Build and test self-contained bilingual EXE
         shell: powershell
         run: .\gui\Build.ps1 -OutputDirectory "$env:GITHUB_WORKSPACE\dist"

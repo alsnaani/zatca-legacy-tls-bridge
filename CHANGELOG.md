@@ -3,7 +3,7 @@
 ## Unreleased — lab improvements
 
 - GitHub-hosted Windows Server 2022 integration tested the actual relay installation, real non-mutating ZATCA HTTPS GET (405), SYSTEM supervisor, local TLS renewal, task stop/start and uninstall.
-- Official unattended OpenSSL MSI installation failed during the vendor fipsinstall custom action (1603 / 1722). Signed administrative extraction worked; setup now stages the required signed CLI locally rather than a global vendor installation.
+- Official unattended OpenSSL MSI installation failed during the vendor fipsinstall custom action (1603 / 1722). Signed administrative extraction worked; setup now stages the required signed CLI locally rather than a global vendor installation. The corrected workflow [passed from a clean lab](https://github.com/alsnaani/zatca-legacy-tls-bridge/actions/runs/50023975053).
 - Added independent Nginx smoke workflow on an isolated loopback port.
 - Actual Windows Server 2012 R2 and OS reboot remain untested.
 

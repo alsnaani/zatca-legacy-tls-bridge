@@ -8,12 +8,13 @@ Status: **1.0.0-beta.1 — source preview, not production-certified.**
 | Manually configured Nginx relay | Maintainer reported actual invoice synchronization resumed |
 | Uploaded vendor file integrity | Hashes checked; OpenSSL package digest matched official publisher metadata |
 | Local test certificate and exact public R46 fingerprint | Verified in the build environment with OpenSSL |
-| Hosted Windows Server 2022 lifecycle | [Passed](https://github.com/alsnaani/zatca-legacy-tls-bridge/actions/runs/50023028826): verified GET 405, SYSTEM task, renewal, task stop/start, uninstall |
-| Official OpenSSL silent installation | Failed with 1603 / 1722 at vendor fipsinstall action; signed MSI administrative extraction succeeded and allowed full lifecycle test |
+| Hosted Windows Server 2022 lifecycle | [Passed](https://github.com/alsnaani/zatca-legacy-tls-bridge/actions/runs/50023975053): signed MSI preparation from a clean lab, verified GET 405, SYSTEM task, renewal, task stop/start, uninstall |
+| Official OpenSSL silent installation | Failed with 1603 / 1722 at vendor fipsinstall action; signed MSI administrative extraction succeeded; the corrected local CLI staging path also passed the full lifecycle run |
 | Automated scripts on Server 2012 R2 | Not yet run end-to-end |
 | Reboot, automatic expiry-based renewal, rollback and repair | Pending; manual renewal, task restart and uninstall passed on Server 2022 |
 | Clearance endpoint and accounting reconciliation | Pending independent testing |
-| CI parser/config checks | [Initial Windows CI run passed](https://github.com/alsnaani/zatca-legacy-tls-bridge/actions/runs/50021574410) (17 December 2026); not an installation or live API test |
+| CI parser/config checks | [Passed](https://github.com/alsnaani/zatca-legacy-tls-bridge/actions/runs/50023975197) (17 December 2026) |
+| Independent Nginx TLS smoke test | [Passed](https://github.com/alsnaani/zatca-legacy-tls-bridge/actions/runs/50023975145): verified local TLS, disallowed path 404, real ZATCA GET 405; no system trust/hosts changes |
 
 ## Required lab checklist
 

@@ -1,0 +1,27 @@
+# Dependency preparation and integrity
+
+The beta uses the exact versions from the maintainer's reported successful manual setup. Dependencies are not fetched at runtime by the SYSTEM supervisor. Downloaded archives are not committed to Git. Preparation pins their SHA256 and rejects changes; no signature/verification bypass is provided.
+
+| Item | Exact source | SHA256 |
+| --- | --- | --- |
+| Nginx Windows ZIP | [nginx-1.31.11.zip](https://nginx.org/download/nginx-1.31.11.zip) | `1913c83d49159b2624106da6337095d34d835056ce585b91dd3aa76178f16538` |
+| Nginx EXE inside ZIP | `nginx-1.31.11/nginx.exe` | `c83bcbc9b1d22f371dc6a24c0ed2b93386487f3d998419418bc9f39d441ffece` |
+| OpenSSL Windows installer | [OpenSSL-x64-hybridCRT-4.1.1.exe](https://github.com/openssl/installer/releases/download/publish/4.1.1-2/OpenSSL-x64-hybridCRT-4.1.1.exe) | `7be43a6abbc94f09221ca7833e01006f4393a630ebbc021cb4972c2667312140` |
+| GlobalSign Root R46, DER fingerprint | [GlobalSign root certificate repository](https://support.globalsign.com/ca-certificates/root-certificates/globalsign-root-certificates) | `4fa3126d8d3a11d1c4855a4f807cbad6cf919d3a5a88b03bea2c6372d93c40c9` |
+| Bundled public R46 PEM bytes | `payload/globalsign-r46.pem` | `dcc1a6246e13880ca5b73ef547e082dd0401e4d8837b6d211be82f7be791ac65` |
+
+The OpenSSL installer digest matches the publisher's [release metadata](https://github.com/openssl/installer/releases/tag/publish/4.1.1-2) (verified 17 December 2026). The Nginx archive and executable digests are recorded from the maintainer-supplied archive, not a separately authenticated vendor hash. Before production use, independently validate the vendor's [PGP signature](https://nginx.org/download/nginx-1.31.11.zip.asc) and [signing keys](https://nginx.org/en/pgp_keys.html); matching a recorded digest alone does not establish publisher authenticity. The public R46 certificate is from the Mozilla trust bundle and its fingerprint matches the previously examined authority chain. It is not a private certificate or key.
+
+## Automatic / offline preparation
+
+Run `Prepare.cmd` from the extracted source directory on a supported Windows computer. Alternatively, download the two exact packages independently, verify their signatures and hashes, then run in PowerShell (no administrator rights required):
+
+```powershell
+.\Prepare-Payload.ps1 -NginxZip "C:\Downloads\nginx-1.31.11.zip" -OpenSSLInstaller "C:\Downloads\OpenSSL-x64-hybridCRT-4.1.1.exe"
+```
+
+The script extracts fixed entries only, including the original Nginx library license notices. It checks hashes before and after preparation. Transfer the entire prepared directory to the server through an authorized secure channel. Keep the extraction directory restricted to administrators before starting privileged setup.
+
+OpenSSL is installed only if the expected vendor product is not installed. Its installer must have a valid Authenticode signature and the expected publisher identity. The relay uses a protected copy of the vendor binary directory. If the legacy OS cannot validate the publisher, the installer must not execute it; repair the official trust chain or use a supported host. Do not import arbitrary roots to force a signature to pass.
+
+New vendor versions, roots or hashes require code review, compatibility checks and a new release. No automatic upgrade to unpinned executables is implemented.

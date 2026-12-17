@@ -1,0 +1,30 @@
+# Downloaded vendor packages and build outputs
+/downloads/
+/licenses/
+/payload/*
+!/payload/globalsign-r46.pem
+/dist/
+/build/
+*.exe
+*.dll
+*.zip
+*.msi
+*.part
+
+# Never commit installation state or cryptographic secrets
+/private/
+/logs/
+/temp/
+state.json
+receipt.json
+request.json
+manager.lock
+*.key
+*.pfx
+*.p12
+*.cer
+*.crt
+*.pem
+!/payload/globalsign-r46.pem
+*.log
+.env

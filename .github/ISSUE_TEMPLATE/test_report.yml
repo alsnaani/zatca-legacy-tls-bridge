@@ -1,0 +1,30 @@
+name: Compatibility test report / تقرير اختبار
+description: Share a sanitized Server 2012 R2 lab result
+title: "[Test] "
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Project version / commit
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Windows Server build, PowerShell and dependency versions
+    validations:
+      required: true
+  - type: textarea
+    id: results
+    attributes:
+      label: Installation, restart, renewal and uninstall results
+      description: Follow docs/VALIDATION.md. Distinguish tests performed from not performed.
+    validations:
+      required: true
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Privacy
+      options:
+        - label: No customer data, credentials, private keys or real invoices are included.
+          required: true

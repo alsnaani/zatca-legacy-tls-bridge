@@ -1,0 +1,15 @@
+# Changelog
+
+## 1.0.0-beta.1 — 2026-12-17
+
+Initial public source preview:
+
+- Local Nginx TLS bridge with a restricted Fatoora gateway and exact invoice routes.
+- Dependency preparation from official pinned vendor URLs, including offline preparation.
+- Administrator installation and verification via a non-mutating diagnostic GET.
+- Intended SYSTEM startup supervision, manual and automatic local TLS leaf renewal, repair and scoped uninstall.
+- Machine certificate trust change and loopback hosts mapping with explicit consent.
+- English and Arabic documentation, security policy, diagnostics and lab checklist.
+- Offline PowerShell parser/configuration checks for CI.
+
+The manual workaround was reported working; automated installation, renewal, reboot and cleanup remain unverified on Server 2012 R2. Do not treat this beta as production-ready. No third-party binary release asset is supplied.

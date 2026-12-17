@@ -1,0 +1,42 @@
+name: Bug report / تقرير مشكلة
+description: Report a sanitized installation or TLS compatibility issue
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never post customer invoices, CSID secrets, taxpayer identifiers, keys, credentials, remote access IDs or unredacted logs. Use private reporting for security vulnerabilities.
+  - type: input
+    id: version
+    attributes:
+      label: Project version or commit
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Windows Server version/build and PowerShell version
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps and expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Sanitized error and results
+      description: Include HTTP status or Schannel event as appropriate. Remove private data first.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy and validation
+      options:
+        - label: I removed credentials, identifiers, private keys and customer data.
+          required: true
+        - label: I tested on a non-production system or authorized test environment.
+          required: true

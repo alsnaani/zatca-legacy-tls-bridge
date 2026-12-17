@@ -1,0 +1,42 @@
+# Troubleshooting
+
+## Before changing the server
+
+Take a VM snapshot and pause invoice synchronization. Check the existing listener and hosts mapping. Do not overwrite another bridge, IIS, or any unrelated service.
+
+```powershell
+Test-NetConnection gw-fatoora.zatca.gov.sa -Port 443
+Get-NetTCPConnection -LocalPort 443 -State Listen -ErrorAction SilentlyContinue
+Get-CimInstance Win32_OperatingSystem | Select-Object Caption, Version
+```
+
+`TcpTestSucceeded: True` means TCP is reachable; ICMP ping may fail even when HTTPS is reachable. TCP success does not prove TLS or API availability.
+
+An ordinary direct GET to the Fatoora reporting endpoint may return HTTP 405 (expected; the API accepts POST). A Schannel handshake error is different: HTTP was not reached. Diagnose certificates, date/time, DNS, policy and the negotiated suites before deciding this relay is necessary. A successful GET cannot prove successful POST authorization, invoice validation, or compliance.
+
+## Setup reports that port 443 is in use
+
+The tool will not stop an existing server or rewrite a non-managed hosts entry. Schedule a maintenance window, inventory the previous setup and its startup task, and migrate or remove it using the original documented procedure. Do not kill unknown processes. This release has no automatic migration from the manually configured relay.
+
+## Download or Authenticode error
+
+Use offline preparation on a modern supported Windows PC, inspect the official vendor signature/hash and transfer the full folder. If the target cannot validate the official OpenSSL signature, resolve the certificate trust or do not install. Never disable certificate validation.
+
+## Diagnostic response is not 405
+
+A 502/504 may indicate DNS, upstream reachability or TLS verification failure. A 403/429 or unexpected HTML response may originate from the upstream gateway; this tool does not bypass gateway policies. Inspect sanitized logs and check the official service or integration provider. Do not retry invoices blindly.
+
+## Startup or renewal
+
+Run Setup.cmd and choose 1 to inspect status. Option 2 sends a repair request to the managed SYSTEM supervisor, and option 3 requests local certificate renewal. Verify the task and logs if the request times out.
+
+```powershell
+Get-ScheduledTask -TaskName 'ZATCA-TLS-Relay-Auto'
+Get-Content "$env:ProgramFiles\ZATCA-TLS-Relay-Auto\logs\manager.log" -Tail 30
+```
+
+If certificate rotation or rollback fails, take the relay out of service during a maintenance window and inspect state with the maintainer. Never share keys, credentials, invoice content, device IDs or unredacted logs publicly.
+
+## Remove
+
+Use Setup.cmd → option 4 and type REMOVE. Removal attempts to gracefully drain the managed relay, removes only its own hosts entry and generated certificates, and unregisters its own task. The original OpenSSL installation is intentionally left intact. Direct TLS may still fail on the original unsupported OS. If cleanup is incomplete, inspect records and restore from your snapshot instead of deleting all root certificates or services.

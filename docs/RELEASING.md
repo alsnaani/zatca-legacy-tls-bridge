@@ -1,6 +1,6 @@
 # Publishing releases
 
-The source is publicly available under MIT. Stable v1.0.0 is a community release and is unsigned. It is not official ZATCA software or a certification of all legacy systems. Current packages are built/tested by the GitHub Actions release workflow.
+The source is publicly available under MIT. Stable v1.0.1 is a community release and is unsigned. It is not official ZATCA software or a certification of all legacy systems. Current packages are built/tested by the GitHub Actions release workflow.
 
 ## Historical initial beta process
 

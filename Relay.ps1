@@ -17,7 +17,8 @@ $Utf8=New-Object System.Text.UTF8Encoding($false)
 $Latin=[Text.Encoding]::GetEncoding(28591)
 $Pin='4FA3126D8D3A11D1C4855A4F807CBAD6CF919D3A5A88B03BEA2C6372D93C40C9'
 $AdminSid='S-1-5-32-544'; $SystemSid='S-1-5-18'
-# Source version: 1.0.0-beta.6 (Windows Server 2012 R2 target; lab validation required)
+# Source version: 1.0.1 (Windows Server 2012 R2 target; field validation required)
+$script:Phase='Initialization'
 
 function Assert-Admin {
     $id=[Security.Principal.WindowsIdentity]::GetCurrent()
@@ -26,6 +27,16 @@ function Assert-Admin {
     if(-not [Environment]::Is64BitProcess){throw 'Use 64-bit Windows PowerShell.'}
 }
 function Say([string]$m){Write-Host $m -ForegroundColor Cyan}
+function Phase([string]$name){$script:Phase=$name; Say ("PHASE: "+$name)}
+function Error-Detail([System.Management.Automation.ErrorRecord]$record,[string]$phase=$script:Phase){
+    $line=if($record.InvocationInfo){$record.InvocationInfo.ScriptLineNumber}else{0}
+    $hr='0x{0:X8}' -f $record.Exception.HResult
+    return ("Phase: {0}; line: {1}; HRESULT: {2}; error ID: {3}; message: {4}" -f $phase,$line,$hr,$record.FullyQualifiedErrorId,$record.Exception.Message)
+}
+function Report-OS {
+    try{$os=Get-WmiObject Win32_OperatingSystem -ErrorAction Stop; Say ("Windows: "+$os.Caption+"; Version "+$os.Version+"; Build "+$os.BuildNumber); Say ("PowerShell: "+$PSVersionTable.PSVersion)}
+    catch{Write-Warning 'Windows build could not be queried.'}
+}
 function Log([string]$m){
     if(Test-Path (Join-Path $Root 'logs')){
         try { $f=Join-Path $Root 'logs\manager.log'; if((Test-Path $f) -and (Get-Item $f).Length -gt 262144){Clear-Content -LiteralPath $f}; Add-Content -LiteralPath $f -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss')+' '+$m) -Encoding UTF8 } catch {}
@@ -54,37 +65,58 @@ function Protect-Root {
     Set-Acl -LiteralPath $Root -AclObject $acl
     foreach($d in @('conf','logs','temp','temp\client','temp\proxy','private','licenses')){New-Item -ItemType Directory -Path (Join-Path $Root $d) | Out-Null}
 }
+function Get-SafeTree([string]$path){
+    # Do not traverse reparse points, even while doing a read-only check.
+    SafePath $path
+    $item=Get-Item -LiteralPath $path -Force
+    $item
+    if($item.PSIsContainer){
+        foreach($child in @(Get-ChildItem -LiteralPath $path -Force)){
+            Get-SafeTree $child.FullName
+        }
+    }
+}
+function Set-ManagedOwner([string]$path){
+    SafePath $path
+    $acl=Get-Acl -LiteralPath $path
+    if($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -in @($AdminSid,$SystemSid)){return}
+    try {
+        $acl.SetOwner((New-Object Security.Principal.SecurityIdentifier($AdminSid)))
+        Set-Acl -LiteralPath $path -AclObject $acl
+    }catch{
+        Write-Warning ('Set-Acl owner change failed; trying native icacls: '+(Error-Detail $_))
+        # Change only the owner, never grant wider file permissions.
+        $out=& "$env:SystemRoot\System32\icacls.exe" $path /setowner ('*'+$AdminSid) 2>&1
+        if($LASTEXITCODE -ne 0){throw ("icacls owner change failed: "+($out | Out-String))}
+    }
+    if((Get-Acl -LiteralPath $path).GetOwner([Security.Principal.SecurityIdentifier]).Value -notin @($AdminSid,$SystemSid)){
+        throw "Owner verification failed: $path"
+    }
+}
 function Normalize-Owners {
-    # Use the Administrators group rather than the installing user's SID. This
-    # also lets SYSTEM enforce the same owner allowlist after a restart.
-    $all=@(Get-Item $Root -Force)+@(Get-ChildItem $Root -Force -Recurse)
-    foreach($i in $all){
+    foreach($i in @(Get-SafeTree $Root)){
         if($i.FullName -ieq (Join-Path $Root 'manager.lock')){continue}
-        SafePath $i.FullName
+        Set-ManagedOwner $i.FullName
+    }
+}
+function Assert-ProtectedTree([switch]$AllowCurrentAdmin){
+    $trusted=@($AdminSid,$SystemSid)
+    if($AllowCurrentAdmin){$trusted+=([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)}
+    foreach($i in @(Get-SafeTree $Root)){
+        # The open runtime lock cannot always be inspected while SYSTEM holds it.
+        if(-not $AllowCurrentAdmin -and $i.FullName -ieq (Join-Path $Root 'manager.lock')){continue}
         $acl=Get-Acl -LiteralPath $i.FullName
         $owner=$acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
-        if($owner -notin @($AdminSid,$SystemSid)){
-            $acl.SetOwner((New-Object Security.Principal.SecurityIdentifier($AdminSid)))
-            Set-Acl -LiteralPath $i.FullName -AclObject $acl
+        if($owner -notin $trusted){throw "Unexpected owner: $($i.FullName)"}
+        foreach($r in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
+            if($r.AccessControlType -eq 'Allow' -and ($r.FileSystemRights -band 0x500D0156) -and $r.IdentityReference.Value -notin $trusted -and -not ($r.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly)){throw "Unsafe write permission: $($i.FullName)"}
         }
     }
 }
 function Assert-Managed {
     SafePath $Root
-    if(-not (Test-Path $StateFile)){throw 'Existing directory is not a recognized managed installation.'}
-    # Check all managed objects: SYSTEM task must never use user-writable code or key files.
-    $all=@(Get-Item $Root -Force)+@(Get-ChildItem $Root -Force -Recurse)
-    foreach($i in $all){
-        if($i.FullName -ieq (Join-Path $Root 'manager.lock')){continue}
-        if(-not (Test-Path -LiteralPath $i.FullName)){continue}
-        SafePath $i.FullName
-        $acl=Get-Acl -LiteralPath $i.FullName
-        $owner=$acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
-        if($owner -notin @($AdminSid,$SystemSid)){throw "Unexpected owner: $($i.FullName)"}
-        foreach($r in $acl.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){
-            if($r.AccessControlType -eq 'Allow' -and ($r.FileSystemRights -band 0x500D0156) -and $r.IdentityReference.Value -notin @($AdminSid,$SystemSid) -and -not ($r.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly)){throw "Unsafe write permission: $($i.FullName)"}
-        }
-    }
+    if(-not (Test-Path -LiteralPath $StateFile -PathType Leaf)){throw 'Existing directory is not a recognized managed installation.'}
+    Assert-ProtectedTree
     $state=Get-Content -LiteralPath $StateFile -Raw | ConvertFrom-Json
     if($state.Product -ne 'ZATCA-Relay-Auto-v1'){throw 'Unknown state file.'}
     return $state
@@ -425,12 +457,150 @@ function Test-WithRetry([string]$thumb,[bool]$checkHosts=$true){
     for($i=0;$i -lt 3;$i++){try{Test-Relay $thumb $checkHosts;return}catch{$last=$_; Start-Sleep -Seconds 2}}
     throw $last
 }
+function Task-Folder {
+    $svc=New-Object -ComObject 'Schedule.Service'
+    $svc.Connect()
+    return $svc.GetFolder('\')
+}
+function Get-RelayTask {
+    $folder=Task-Folder
+    $tasks=$folder.GetTasks(1)
+    for($i=1;$i -le $tasks.Count;$i++){
+        $task=$tasks.Item($i)
+        if($task.Name -ieq $TaskName){return $task}
+    }
+}
+function Watch-Executable {return (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe')}
+function Watch-Arguments {return ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+(Join-Path $Root 'Relay.ps1')+'" -Mode Watch')}
+function Assert-TaskIdentity($task){
+    if(-not $task){throw 'Managed startup task not found.'}
+    $def=$task.Definition
+    $user=[string]$def.Principal.UserId
+    if($user -notin @($SystemSid,'SYSTEM','NT AUTHORITY\SYSTEM')){
+        try{$sid=(New-Object Security.Principal.NTAccount($user)).Translate([Security.Principal.SecurityIdentifier]).Value}catch{$sid=''}
+        if($sid -ne $SystemSid){throw 'Existing task is not running as Local SYSTEM. It was not changed.'}
+    }
+    if($def.Actions.Count -ne 1){throw 'Unexpected startup task actions. Existing task was not changed.'}
+    $a=$def.Actions.Item(1)
+    if([int]$a.Type -ne 0 -or ([string]$a.Path).Trim('"') -ine (Watch-Executable) -or [string]$a.Arguments -cne (Watch-Arguments) -or ([string]$a.WorkingDirectory).TrimEnd('\') -ine $Root.TrimEnd('\')){
+        throw 'Existing startup task does not match the managed action. It was not changed.'
+    }
+}
+function Get-OwnedTask {
+    $task=Get-RelayTask
+    Assert-TaskIdentity $task
+    return $task
+}
+function Task-Running {
+    $task=Get-OwnedTask
+    return ([int]$task.State -eq 4)
+}
+function Start-WatchTask {
+    $task=Get-OwnedTask
+    if([int]$task.State -ne 4){$task.Run($null) | Out-Null}
+}
+function Remove-WatchTask {
+    $task=Get-OwnedTask
+    if([int]$task.State -eq 4){throw 'Supervisor is still running; refusing to remove its task.'}
+    $folder=Task-Folder
+    $folder.DeleteTask($TaskName,0)
+}
+function Show-WatchTask {
+    $task=Get-OwnedTask
+    $status=switch([int]$task.State){0{'Unknown'} 1{'Disabled'} 2{'Queued'} 3{'Ready'} 4{'Running'} default{'Unknown'}}
+    Say ("Startup task: "+$task.Name+"; State: "+$status)
+}
+function Watch-TaskXml([string]$root,[string]$exe,[string]$arguments) {
+    $r=[Security.SecurityElement]::Escape($root)
+    $e=[Security.SecurityElement]::Escape($exe)
+    $a=[Security.SecurityElement]::Escape($arguments)
+    # Task Scheduler 2.0 schema; explicit local service account via /RU SYSTEM.
+    return @"
+<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>Local-only ZATCA TLS relay; renews local leaf and monitors nginx.</Description></RegistrationInfo>
+  <Triggers><BootTrigger><Enabled>true</Enabled></BootTrigger></Triggers>
+  <Principals><Principal id="System"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><RestartOnFailure><Interval>PT1M</Interval><Count>3</Count></RestartOnFailure></Settings>
+  <Actions Context="System"><Exec><Command>$e</Command><Arguments>$a</Arguments><WorkingDirectory>$r</WorkingDirectory></Exec></Actions>
+</Task>
+"@
+}
 function Register-Watch {
-    if(Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue){throw 'Scheduled task name already exists.'}
-    $a=New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "'+(Join-Path $Root 'Relay.ps1')+'" -Mode Watch') -WorkingDirectory $Root
-    $t=New-ScheduledTaskTrigger -AtStartup
-    $s=New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-    Register-ScheduledTask -TaskName $TaskName -Action $a -Trigger $t -Settings $s -User 'SYSTEM' -RunLevel Highest -Description 'Local-only ZATCA TLS relay; renews local leaf and monitors nginx.' | Out-Null
+    if(Get-RelayTask){throw 'Scheduled task name already exists.'}
+    try{
+        if($Mode -eq 'Lab' -and $env:ZATCA_LAB_SCHTASKS -eq '1'){throw 'Synthetic ScheduledTasks provider failure (hosted lab only).'}
+        $a=New-ScheduledTaskAction -Execute (Watch-Executable) -Argument (Watch-Arguments) -WorkingDirectory $Root
+        $t=New-ScheduledTaskTrigger -AtStartup
+        $s=New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+        Register-ScheduledTask -TaskName $TaskName -Action $a -Trigger $t -Settings $s -User 'SYSTEM' -RunLevel Highest -Description 'Local-only ZATCA TLS relay; renews local leaf and monitors nginx.' | Out-Null
+        Say 'Startup task registered through ScheduledTasks.'
+    }catch{
+        Write-Warning ('ScheduledTasks provider failed: '+(Error-Detail $_))
+        # Never overwrite an existing task, even if the primary API partially succeeded.
+        if(Get-RelayTask){throw 'Task appeared after the registration error. Refusing to overwrite; review rollback details.'}
+        Say 'Trying legacy-compatible native schtasks.exe with a Task Scheduler 2.0 XML definition.'
+        $xmlPath=Join-Path $Root ('watch-task-'+[Guid]::NewGuid().ToString('N')+'.xml')
+        try {
+            [IO.File]::WriteAllText($xmlPath,(Watch-TaskXml $Root (Watch-Executable) (Watch-Arguments)),[Text.Encoding]::Unicode)
+            # No /F: do not overwrite existing task. Close stdin so an unexpected prompt cannot hang.
+            $psi=New-Object Diagnostics.ProcessStartInfo
+            $psi.FileName=Join-Path $env:SystemRoot 'System32\schtasks.exe'
+            $psi.Arguments='/Create /TN "\'+$TaskName+'" /XML "'+$xmlPath+'" /RU SYSTEM'
+            $psi.UseShellExecute=$false; $psi.CreateNoWindow=$true
+            $psi.RedirectStandardInput=$true; $psi.RedirectStandardOutput=$true; $psi.RedirectStandardError=$true
+            $proc=[Diagnostics.Process]::Start($psi)
+            try{
+                $proc.StandardInput.Close()
+                $outTask=$proc.StandardOutput.ReadToEndAsync(); $errTask=$proc.StandardError.ReadToEndAsync()
+                if(-not $proc.WaitForExit(60000)){try{$proc.Kill()}catch{}; throw 'Native task registration timed out.'}
+                if($outTask.Result){Say $outTask.Result.Trim()}
+                if($errTask.Result){Write-Warning $errTask.Result.Trim()}
+                if($proc.ExitCode -ne 0){throw "Native schtasks registration failed (exit $($proc.ExitCode))."}
+            }finally{$proc.Dispose()}
+        }finally{if(Test-Path -LiteralPath $xmlPath){Remove-Item -LiteralPath $xmlPath -Force}}
+        Say 'Startup task registered through native schtasks.exe.'
+    }
+    $task=Get-OwnedTask
+    $def=$task.Definition
+    if($def.Triggers.Count -ne 1 -or [int]$def.Triggers.Item(1).Type -ne 8 -or -not $def.Triggers.Item(1).Enabled -or -not $def.Settings.Enabled -or -not $def.Settings.AllowDemandStart -or $def.Settings.ExecutionTimeLimit -notin @('PT0S','PT0H0M0S') -or [int]$def.Settings.MultipleInstances -ne 2){
+        throw 'Registered task does not have the expected boot trigger and supervisor settings.'
+    }
+}
+function Assert-NoTaskReference($folder){
+    $tasks=$folder.GetTasks(1)
+    for($i=1;$i -le $tasks.Count;$i++){
+        $task=$tasks.Item($i)
+        if(([string]$task.Xml).IndexOf($Root,[StringComparison]::OrdinalIgnoreCase) -ge 0 -or $task.Name -ieq $TaskName){throw 'A scheduled task still references this installation. No files were moved.'}
+    }
+    $children=$folder.GetFolders(0)
+    for($i=1;$i -le $children.Count;$i++){Assert-NoTaskReference ($children.Item($i))}
+}
+function Assert-Recoverable {
+    # Only early, protected setup leftovers: never reconstruct or delete unknown credentials.
+    if(Test-Path -LiteralPath $StateFile){throw 'An installation state file exists. Existing managed or damaged installation was NOT replaced.'}
+    Assert-ProtectedTree -AllowCurrentAdmin
+    if(-not (Test-Path -LiteralPath (Join-Path $Root 'Relay.ps1') -PathType Leaf) -or -not (Test-Path -LiteralPath (Join-Path $Root 'private') -PathType Container)){
+        throw 'Unrecognized directory contents. Manual review required.'
+    }
+    if(@(Get-ChildItem -LiteralPath (Join-Path $Root 'private') -Force | Where-Object {$_.Name -match '^g-|^local\.(cer|crt|key)$|^hosts\.original$'}).Count -gt 0){throw 'Certificate or hosts backup artifacts present. Manual review required.'}
+    if(@(Port-Listeners).Count -gt 0 -or @(Host-Lines).Count -gt 0){throw 'Port or hostname conflict. No files were moved.'}
+    Assert-NoTaskReference (Task-Folder)
+    foreach($pr in @(Get-WmiObject Win32_Process -ErrorAction Stop)){
+        if($pr.ProcessId -eq $PID){continue}
+        if(($pr.ExecutablePath -and $pr.ExecutablePath.StartsWith($Root+'\',[StringComparison]::OrdinalIgnoreCase)) -or ($pr.CommandLine -and ($pr.CommandLine.IndexOf($Root,[StringComparison]::OrdinalIgnoreCase) -ge 0 -or $pr.CommandLine -match '(?i)Relay\.ps1.*-Mode\s+(Install|Menu)'))){
+            throw 'An installation or related process is still active. Close it before recovering.'
+        }
+    }
+    if(Get-ChildItem Cert:\LocalMachine\Root | Where-Object {$_.Subject -eq 'CN=ZATCA Local TLS Relay Auto'}){throw 'An existing local relay certificate is trusted. Manual review required.'}
+}
+function Backup-Incomplete {
+    Assert-Recoverable
+    $backup=$Root+'.incomplete-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'-'+[Guid]::NewGuid().ToString('N').Substring(0,8)
+    # Same-volume move preserves the protected ACL. No files from it are executed.
+    [IO.Directory]::Move($Root,$backup)
+    Say ("Incomplete installation preserved at: "+$backup)
+    return $backup
 }
 function Repair-Core {
     $st=State
@@ -449,7 +619,7 @@ function Repair-Core {
     Add-Host;Test-WithRetry $st.Thumbprint
 }
 function Submit-Maintenance([ValidateSet('Renew','Repair','Stop')][string]$action){
-    $task=Get-ScheduledTask -TaskName $TaskName -ErrorAction Stop
+    $task=Get-OwnedTask
     $req=Join-Path $Root 'request.json'
     $receipt=Join-Path $Root 'receipt.json'
     $id=[Guid]::NewGuid().ToString('N')
@@ -459,11 +629,9 @@ function Submit-Maintenance([ValidateSet('Renew','Repair','Stop')][string]$actio
         if(Test-Path $req){throw 'A previous maintenance request is still pending.'}
         $data=[PSCustomObject]@{Id=$id;Action=$action}
         [IO.File]::WriteAllText($req,($data | ConvertTo-Json),$Utf8)
-        $acl=Get-Acl -LiteralPath $req
-        $acl.SetOwner((New-Object Security.Principal.SecurityIdentifier($AdminSid)))
-        Set-Acl -LiteralPath $req -AclObject $acl
+        Set-ManagedOwner $req
     }finally{$lock.Dispose()}
-    if($task.State -ne 'Running'){Start-ScheduledTask -TaskName $TaskName}
+    if([int]$task.State -ne 4){Start-WatchTask}
     Say "Maintenance request queued ($action). Waiting for the SYSTEM supervisor..."
     $deadline=(Get-Date).AddMinutes(5)
     while((Get-Date) -lt $deadline){
@@ -552,8 +720,20 @@ function Watch {
     }
 }
 function Install {
-    if(Test-Path $Root){throw 'Managed directory already exists. Use Maintenance menu.'}
-    if(Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue){throw 'Task name already exists.'}
+    $mutex=New-Object Threading.Mutex($false,'Global\ZATCA-TLS-Relay-Auto-Install-v1')
+    $held=$false
+    try{
+        try{$held=$mutex.WaitOne(0)}catch [Threading.AbandonedMutexException]{$held=$true}
+        if(-not $held){throw 'Another installation is running. Please wait.'}
+        Install-Core
+    }finally{if($held){$mutex.ReleaseMutex()};$mutex.Dispose()}
+}
+function Install-Core {
+    Phase 'Preflight'
+    Report-OS
+    $recover=(Test-Path -LiteralPath $Root)
+    if($recover){Assert-Recoverable}
+    if(Get-RelayTask){throw 'Task name already exists.'}
     if(@(Port-Listeners).Count -gt 0){throw 'Port 443 already in use. Existing relay / IIS / other service was NOT stopped.'}
     if(@(Host-Lines).Count -gt 0){throw 'Existing ZATCA hosts entry detected. Existing manual setup was NOT modified.'}
     $dns=Resolver
@@ -561,66 +741,104 @@ function Install {
     Hash (Join-Path $src 'nginx.exe') 'C83BCBC9B1D22F371DC6A24C0ED2B93386487F3D998419418BC9F39D441FFECE'
     Hash (Join-Path $src 'globalsign-r46.pem') 'DCC1A6246E13880CA5B73EF547E082DD0401E4D8837B6D211BE82F7BE791AC65'
     Hash (Join-Path $src 'OpenSSL-x64-hybridCRT-4.1.1.msi') 'A28D0E3E607BC5BEF0138644E2EA8DB0D5ACD1D7BC0A408341EDE2323B9DAB04'
-    $new=$null;$made=$false;$registered=$false;$hostAdded=$false
+    if($recover){Phase 'Preserve incomplete installation'; Backup-Incomplete | Out-Null}
+    $new=$null;$made=$false;$registrationAttempted=$false;$hostAdded=$false
     try{
+        Phase 'Create protected installation directory'
         Protect-Root; $made=$true
         Copy-Item -LiteralPath (Join-Path $src 'nginx.exe') -Destination $Nginx
         Hash $Nginx 'C83BCBC9B1D22F371DC6A24C0ED2B93386487F3D998419418BC9F39D441FFECE'
         Copy-Item -LiteralPath (Join-Path $src 'globalsign-r46.pem') -Destination (Join-Path $Root 'private\globalsign-r46.pem')
         Copy-Item -LiteralPath $PSCommandPath -Destination (Join-Path $Root 'Relay.ps1')
         Copy-Item -Path (Join-Path $PSScriptRoot 'licenses\*') -Destination (Join-Path $Root 'licenses')
+        Phase 'Prepare OpenSSL and upstream CA'
         Install-OpenSSL (Join-Path $src 'OpenSSL-x64-hybridCRT-4.1.1.msi')
         Check-CA
         Copy-Item -LiteralPath $HostsFile -Destination (Join-Path $Root 'private\hosts.original')
+        Phase 'Generate and trust host-limited TLS certificate'
         $new=Make-Cert
         $st=[PSCustomObject]@{Product='ZATCA-Relay-Auto-v1';Complete=$false;Generation=$new.Generation;Thumbprint=$new.Thumbprint;Expires=$new.Expires;Dns=$dns}
         Save-State $st
         [IO.File]::WriteAllText((Join-Path $Root 'manager.lock'),'',$Utf8)
         [IO.File]::WriteAllText((Join-Path $Root 'logs\manager.log'),'',$Utf8)
         [IO.File]::WriteAllText($Conf,(Config $new.Generation $dns),$Utf8)
+        Phase 'Start nginx and verify upstream HTTPS'
         Nginx-Command '-t -c conf/relay.conf'
         Start-Relay
         Test-WithRetry $new.Thumbprint $false
+        Phase 'Apply hostname mapping and verify HTTPS'
         Add-Host;$hostAdded=$true
         Test-WithRetry $new.Thumbprint
         $st.Complete=$true; Save-State $st
         # Hand off running relay to SYSTEM supervisor without duplicating listener.
         # Existing invoice application should not be synchronizing during initial setup.
+        Phase 'Stop temporary nginx before supervisor handoff'
         Stop-Relay
+        Phase 'Normalize file owners'
         Normalize-Owners
+        Phase 'Verify protected installation'
         Assert-Managed | Out-Null
-        Register-Watch;$registered=$true
-        Start-ScheduledTask -TaskName $TaskName
-        for($i=0;$i -lt 30;$i++){if(Running){break};Start-Sleep -Seconds 1}
+        Phase 'Register startup task'
+        $registrationAttempted=$true
+        Register-Watch
+        Phase 'Start SYSTEM supervisor'
+        Start-WatchTask
+        for($i=0;$i -lt 30;$i++){if((Running) -and (Task-Running)){break};Start-Sleep -Seconds 1}
         if(-not (Running)){throw 'Automatic startup task failed to start the relay.'}
         Test-WithRetry $new.Thumbprint
-        if((Get-ScheduledTask -TaskName $TaskName).State -ne 'Running'){throw 'Automatic supervisor is not running.'}
+        if(-not (Task-Running)){throw 'Automatic supervisor is not running.'}
         Log 'Installation successful.'
         Say 'SUCCESS: Local relay installed, tested, and running under the startup task.'
         Say ('Certificate expires: '+$new.Expires+'; automatic renewal starts 21 days before expiry.')
     }catch{
         $failure=$_
-        Write-Warning ('Setup failed; attempting rollback: '+$failure.Exception.Message)
-        if($registered){
+        $failedPhase=$script:Phase
+        Write-Warning ('Setup failed; attempting rollback: '+(Error-Detail $failure $failedPhase))
+        $safeCleanup=$true
+        if($registrationAttempted){
             try{
-                if(Running){Submit-Maintenance 'Stop'}
-                Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-                Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
-            }catch{Write-Warning 'Automatic task cleanup needs attention. Review the manager log.'}
+                $task=Get-RelayTask
+                if($task){
+                    Assert-TaskIdentity $task
+                    if([int]$task.State -eq 4){
+                        Submit-Maintenance 'Stop'
+                        $deadline=(Get-Date).AddSeconds(30)
+                        while((Task-Running) -and (Get-Date) -lt $deadline){Start-Sleep -Seconds 1}
+                    }
+                    Remove-WatchTask
+                }
+            }catch{$safeCleanup=$false;Write-Warning ('Automatic task cleanup needs attention; preserving installation: '+(Error-Detail $_ 'Rollback task'))}
         }
-        if($hostAdded -or $made){try{Remove-Host}catch{Write-Warning 'Hosts cleanup needs attention.'}}
-        if($made){try{Stop-Relay}catch{Write-Warning 'Relay cleanup needs attention.'}}
-        if($new -and @(Owned-Nginx).Count -eq 0){try{Remove-Cert $new.Thumbprint}catch{Write-Warning 'Local certificate cleanup needs attention.'}}
-        if($made -and @(Owned-Nginx).Count -eq 0 -and -not (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)){
-            try{Remove-Item -LiteralPath $Root -Recurse -Force}catch{Write-Warning "Review remaining setup files at $Root"}
+        if($safeCleanup -and $made){
+            try{Stop-Relay; if(@(Owned-Nginx).Count -gt 0){throw 'Managed nginx still active.'}}
+            catch{$safeCleanup=$false;Write-Warning ('Relay cleanup needs attention: '+(Error-Detail $_ 'Rollback relay'))}
         }
+        if($safeCleanup -and $made){
+            try{
+                if($hostAdded -or @(Host-Lines | Where-Object {Managed-HostLine $_}).Count -gt 0){Remove-Host}
+                if($new){Remove-Cert $new.Thumbprint}
+                if(Get-RelayTask){throw 'Startup task still exists; retaining directory.'}
+                Get-SafeTree $Root | Out-Null
+                Remove-Item -LiteralPath $Root -Recurse -Force
+                Say 'Rollback completed; managed files removed.'
+            }catch{Write-Warning ('Rollback retained remaining files for review: '+(Error-Detail $_ 'Rollback files'))}
+        }
+        $script:Phase=$failedPhase
         throw $failure
     }
 }
 function Uninstall([switch]$Confirmed) {
     $st=Assert-Managed
     if(-not $Confirmed -and (Read-Host 'Type REMOVE to restore direct ZATCA routing and remove the local relay') -cne 'REMOVE'){return}
-    if(Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue){Submit-Maintenance 'Stop'}
+    if(Get-RelayTask){
+        $task=Get-OwnedTask
+        if([int]$task.State -eq 4){
+            Submit-Maintenance 'Stop'
+            $deadline=(Get-Date).AddSeconds(30)
+            while((Task-Running) -and (Get-Date) -lt $deadline){Start-Sleep -Seconds 1}
+        }
+        if(Task-Running){throw 'Supervisor did not stop; installation was not removed.'}
+    }
     $lock=Lock
     try{
         Stop-Relay
@@ -629,7 +847,7 @@ function Uninstall([switch]$Confirmed) {
             $f=Join-Path $d.FullName 'local.cer'
             if(Test-Path $f){$c=New-Object Security.Cryptography.X509Certificates.X509Certificate2($f);Remove-Cert $c.Thumbprint}
         }
-        if(Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue){Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false}
+        if(Get-RelayTask){Remove-WatchTask}
     }finally{$lock.Dispose()}
     Set-Location ([Environment]::GetFolderPath('System'))
     Remove-Item -LiteralPath $Root -Recurse -Force
@@ -642,10 +860,31 @@ function Invoke-DisposableLab {
     }
     if(Test-Path $Root){throw 'Lab requires a clean runner; refusing to alter existing installation.'}
     Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,BuildNumber | Format-List
-    $installed=$false; $before=$null; $after=$null
+    $installed=$false; $before=$null; $after=$null; $backup=$null
     try {
+        if($env:ZATCA_LAB_SCHTASKS -eq '1'){
+            Protect-Root
+            Set-Content -LiteralPath (Join-Path $Root 'Relay.ps1') -Value '# Synthetic interrupted installation' -Encoding ASCII
+            Set-Content -LiteralPath (Join-Path $Root 'test-marker.txt') -Value 'synthetic-only' -Encoding ASCII
+            # A generated certificate directory must make automatic recovery refuse.
+            $fakeCert=Join-Path $Root 'private\g-test'
+            New-Item -ItemType Directory -Path $fakeCert | Out-Null
+            $rejected=$false
+            try{Assert-Recoverable}catch{$rejected=$true}
+            if(-not $rejected){throw 'Lab: certificate artifact did not block recovery.'}
+            Remove-Item -LiteralPath $fakeCert
+            Assert-Recoverable
+            Say 'LAB PASS: safe incomplete setup recognized and certificate artifacts rejected.'
+        }
         Install
         $installed=$true
+        if($env:ZATCA_LAB_SCHTASKS -eq '1'){
+            $matches=@(Get-ChildItem -LiteralPath (Split-Path -Parent $Root) -Directory -Filter 'ZATCA-TLS-Relay-Auto.incomplete-*' | Where-Object {Test-Path -LiteralPath (Join-Path $_.FullName 'test-marker.txt')})
+            if($matches.Count -ne 1){throw 'Lab: expected exactly one synthetic protected backup.'}
+            $backup=$matches[0].FullName
+            if((Get-Content -LiteralPath (Join-Path $backup 'test-marker.txt') -Raw).Trim() -ne 'synthetic-only'){throw 'Lab: backup data changed.'}
+            Say 'LAB PASS: incomplete directory preserved; new installation uses native scheduler fallback.'
+        }
         $before=State
         if(-not (Running)){throw 'Lab: relay not running after installation'}
         Say 'LAB PASS: installation, verified HTTPS GET and SYSTEM startup task.'
@@ -658,21 +897,22 @@ function Invoke-DisposableLab {
         Say 'LAB PASS: certificate renewal and old certificate cleanup.'
         Submit-Maintenance 'Stop'
         $deadline=(Get-Date).AddSeconds(30)
-        while((Get-ScheduledTask -TaskName $TaskName).State -eq 'Running' -and (Get-Date) -lt $deadline){Start-Sleep -Seconds 1}
-        if((Get-ScheduledTask -TaskName $TaskName).State -eq 'Running'){throw 'Lab: supervisor did not stop'}
-        Start-ScheduledTask -TaskName $TaskName
-        for($i=0;$i -lt 30;$i++){if(Running){break};Start-Sleep -Seconds 1}
+        while((Task-Running) -and (Get-Date) -lt $deadline){Start-Sleep -Seconds 1}
+        if((Task-Running)){throw 'Lab: supervisor did not stop'}
+        Start-WatchTask
+        for($i=0;$i -lt 30;$i++){if((Running) -and (Task-Running)){break};Start-Sleep -Seconds 1}
         if(-not (Running)){throw 'Lab: relay did not restart from task'}
         Test-WithRetry $after.Thumbprint
         Say 'LAB PASS: task-driven stop/start (not an OS reboot).'
     }finally{
         if($installed){
             Uninstall -Confirmed
-            if((Test-Path $Root) -or (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) -or @(Host-Lines).Count -gt 0){throw 'Lab: managed artifacts remain after removal'}
+            if((Test-Path $Root) -or (Get-RelayTask) -or @(Host-Lines).Count -gt 0){throw 'Lab: managed artifacts remain after removal'}
             $thumbs=@(@($before,$after) | Where-Object {$_} | ForEach-Object {$_.Thumbprint})
             if(Get-ChildItem Cert:\LocalMachine\Root | Where-Object {$_.Thumbprint -in $thumbs}){throw 'Lab: managed local certificate remains after removal'}
             Say 'LAB PASS: uninstallation and scoped cleanup.'
         }
+        if($backup){Get-SafeTree $backup | Out-Null; Remove-Item -LiteralPath $backup -Recurse -Force}
     }
 }
 try{
@@ -682,14 +922,23 @@ try{
     # Non-interactive GUI entry points; every state-changing action requires explicit consent.
     if($Mode -eq 'Status'){
         if(-not (Test-Path $Root)){
-            if(@(Port-Listeners).Count -gt 0 -or @(Host-Lines).Count -gt 0 -or (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)){
+            if(@(Port-Listeners).Count -gt 0 -or @(Host-Lines).Count -gt 0 -or (Get-RelayTask)){
                 Write-Output 'STATE|Conflict|'
             }else{Write-Output 'STATE|Absent|'}
+        }elseif(-not (Test-Path -LiteralPath $StateFile)){
+            try{
+                Assert-Recoverable
+                Say 'Safe early installation leftovers detected. Confirm Install to preserve them and retry.'
+                Write-Output 'STATE|Recoverable|'
+            }catch{
+                Write-Warning ('Incomplete installation requires manual review: '+(Error-Detail $_ 'Recovery preflight'))
+                Write-Output 'STATE|Conflict|'
+            }
         }else{
             $st=Assert-Managed
-            $task=Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+            $task=Get-RelayTask
             $status='Attention'
-            if($st.Complete -and $task -and $task.State -eq 'Running' -and (Running) -and ([datetime]$st.Expires -gt (Get-Date))){$status='Running'}
+            if($st.Complete -and $task -and (Task-Running) -and (Running) -and ([datetime]$st.Expires -gt (Get-Date))){$status='Running'}
             Write-Output ('STATE|'+$status+'|'+$st.Expires)
         }
         exit 0
@@ -697,9 +946,10 @@ try{
     if($Mode -ne 'Menu'){
         if($Mode -in @('Install','Repair','Renew','Remove') -and -not $ConfirmChanges){throw 'Explicit confirmation required for modifications.'}
         if($Mode -eq 'Install'){Install;exit 0}
+        Phase $Mode
         $st=Assert-Managed
         switch($Mode){
-            'Verify' {$lock=Lock;try{Test-WithRetry $st.Thumbprint;Get-ScheduledTask -TaskName $TaskName | Format-Table TaskName,State}catch{throw}finally{$lock.Dispose()}}
+            'Verify' {$lock=Lock;try{Test-WithRetry $st.Thumbprint;Show-WatchTask}catch{throw}finally{$lock.Dispose()}}
             'Repair' {Submit-Maintenance 'Repair'}
             'Renew' {Submit-Maintenance 'Renew'}
             'Remove' {Uninstall -Confirmed}
@@ -708,7 +958,8 @@ try{
     }
 
     Write-Host "`nZATCA LOCAL TLS RELAY - Windows Server`n" -ForegroundColor Cyan
-    if(-not (Test-Path $Root)){
+    if(-not (Test-Path $Root) -or -not (Test-Path -LiteralPath $StateFile)){
+        if(Test-Path $Root){Assert-Recoverable; Write-Host 'Safe incomplete setup will be backed up before reinstalling.'}
         Write-Host 'This installs a local HTTPS relay and trusts a new, locally generated leaf certificate for the ZATCA hostname.'
         Write-Host 'It routes ONLY reporting/single and clearance/single to the real endpoint, using verified upstream TLS.'
         Write-Host 'Other paths on that hostname will return 404. Stop invoice synchronization during setup.'
@@ -724,7 +975,7 @@ try{
         Write-Host '4. Uninstall / restore direct routing'
         Write-Host '0. Exit'
         switch(Read-Host 'Choose'){
-            '1' {$lock=Lock;try{Test-WithRetry $st.Thumbprint;Get-ScheduledTask -TaskName $TaskName | Format-Table TaskName,State}catch{throw}finally{$lock.Dispose()}}
+            '1' {$lock=Lock;try{Test-WithRetry $st.Thumbprint;Show-WatchTask}catch{throw}finally{$lock.Dispose()}}
             '2' {Submit-Maintenance 'Repair'}
             '3' {Submit-Maintenance 'Renew'}
             '4' {Uninstall}
@@ -734,7 +985,7 @@ try{
     if($Mode -eq 'Menu'){[void](Read-Host 'Press Enter to close')}
     exit 0
 }catch{
-    Write-Host ('ERROR: '+$_.Exception.Message) -ForegroundColor Red
+    Write-Host ('ERROR: '+(Error-Detail $_)) -ForegroundColor Red
     if($Mode -eq 'Watch'){Log ('Fatal: '+$_.Exception.Message)}elseif($Mode -eq 'Menu'){[void](Read-Host 'Press Enter to close')}
     exit 1
 }

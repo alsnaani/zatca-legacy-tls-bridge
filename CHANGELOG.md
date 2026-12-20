@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.1 — 2026-12-20
+
+- Detect early interrupted setup without a state file; after explicit consent, preserve a verified inactive protected folder under a unique sibling backup name and install afresh. Refuse existing tasks, hosts mappings, listeners, certificate artifacts and unrecognized or unsafe paths.
+- Keep the original scheduler registration method and fall back to native schtasks.exe with a Task Scheduler 2.0 XML definition, if the original provider fails before creating a task. Inspect and control the exact managed task through the native COM API.
+- Verify SYSTEM startup task identity and settings; preserve existing artifacts when rollback cannot prove cleanup is safe.
+- Report operation phase, source line, HRESULT, error ID, and real Windows build during setup. Manifest recognizes Windows 8.1 and Windows 10.
+- Add bilingual recovery state and consent; no changes to upstream TLS verification, relay allowlist or invoice data handling. Field retesting on the two affected servers is required.
+
 ## 1.0.0 — 2026-12-17
 
 - First stable independent project release after maintainer-reported successful operation on three Windows Server 2012 R2 installations.

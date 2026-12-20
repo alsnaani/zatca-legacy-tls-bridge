@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCopyright("Copyright (c) 2026 Ahmed Al-Sanaani")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.5.1")]
 [assembly: AssemblyProduct("ZATCA TLS Compatibility Tool")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyFileVersion("1.0.1.0")]
 
 internal static class Program
 {
@@ -109,7 +109,7 @@ internal sealed class Manager : Form
     private readonly Label heading, subtitle, credit, status, expiry, warning, diagnosticTitle;
     private readonly LinkLabel footer;
     private const string SupportEmail = "alsnaani@gmail.com";
-    private const string ProductVersionText = "1.0.0";
+    private const string ProductVersionText = "1.0.1";
     private readonly Button language, clear, copyDetails, about;
     private readonly RichTextBox log;
     private readonly ProgressBar progress;
@@ -294,7 +294,7 @@ internal sealed class Manager : Form
         heading.Text = T("ZATCA TLS Compatibility Tool", "أداة توافق الربط مع هيئة الزكاة");
         Text=heading.Text;
         credit.TextAlign=arabic ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
-        subtitle.Text = T("TLS connection compatibility for legacy systems  •  v1.0.0", "معالجة مشكلات اتصال TLS للأنظمة القديمة  •  v1.0.0");
+        subtitle.Text = T("TLS connection compatibility for legacy systems  •  v1.0.1", "معالجة مشكلات اتصال TLS للأنظمة القديمة  •  v1.0.1");
         language.Text = T("العربية", "English");
         buttons["Install"].Text = T("Install bridge", "تثبيت الربط");
         buttons["Verify"].Text = T("Test connection", "فحص الربط");
@@ -354,7 +354,7 @@ internal sealed class Manager : Form
             title.RightToLeft=arabic?RightToLeft.Yes:RightToLeft.No;
             var details=LabelOf(12,muted,false);
             details.RightToLeft=arabic?RightToLeft.Yes:RightToLeft.No;
-            details.Text=T("Developer: Ahmed Al-Sanaani\r\nVersion: 1.0.0 • MIT • Independent project","المطور: أحمد الصنعاني\r\nالإصدار: 1.0.0 • MIT • مشروع مستقل");
+            details.Text=T("Developer: Ahmed Al-Sanaani\r\nVersion: 1.0.1 • MIT • Independent project","المطور: أحمد الصنعاني\r\nالإصدار: 1.0.1 • MIT • مشروع مستقل");
             var email=new LinkLabel { Font=new Font("Tahoma",11),Text=SupportEmail,TextAlign=ContentAlignment.MiddleCenter,RightToLeft=RightToLeft.No };
             email.LinkClicked+=delegate { OpenSupportEmail(); };
             var link=new LinkLabel { Font=new Font("Tahoma",11),Text=T("Project source and support on GitHub","الكود المصدري والدعم على GitHub"),TextAlign=ContentAlignment.MiddleCenter };
@@ -373,6 +373,7 @@ internal sealed class Manager : Form
     {
         string message;
         switch (state) {
+            case "Recoverable": message = T("Incomplete setup — recovery available", "تثبيت غير مكتمل — الاستعادة متاحة"); break;
             case "Absent": message = T("Ready to install", "جاهز للتثبيت"); break;
             case "Running": message = T("Relay and startup task running", "الوسيط ومهمة بدء التشغيل يعملان"); break;
             case "Conflict": message = T("Existing port / hostname configuration", "تعارض مع إعداد منفذ أو اسم نطاق سابق"); break;
@@ -385,7 +386,8 @@ internal sealed class Manager : Form
         progress.Visible = busy; progress.MarqueeAnimationSpeed = busy ? 35 : 0;
         UpdateCopyState();
         foreach (var b in buttons.Values) b.Enabled = !busy;
-        buttons["Install"].Enabled = !busy && state == "Absent";
+        buttons["Install"].Enabled = !busy && (state == "Absent" || state == "Recoverable");
+        buttons["Install"].Text = state == "Recoverable" ? T("Recover / install", "استعادة وتثبيت") : T("Install bridge", "تثبيت الربط");
         bool installed = state == "Running" || state == "Attention";
         foreach (string mode in new[] {"Verify","Repair","Renew","Remove"}) buttons[mode].Enabled = !busy && installed;
         LayoutContent();
@@ -394,7 +396,13 @@ internal sealed class Manager : Form
     {
         string message;
         switch (mode) {
-            case "Install": message = T("Install the loopback HTTPS relay, trust its locally generated certificate for gw-fatoora.zatca.gov.sa, modify hosts, and create a SYSTEM startup task? Other paths on that hostname will be blocked. Take a backup and pause invoice synchronization first. This does not renew CSID.", "هل توافق على تثبيت وسيط HTTPS محلي، وإضافة شهادة محلية موثوقة للنطاق gw-fatoora.zatca.gov.sa، وتعديل ملف hosts، وإنشاء مهمة تشغيل بصلاحية SYSTEM؟ ستُحظر المسارات الأخرى على هذا النطاق. خذ نسخة احتياطية وأوقف المزامنة أولاً. لا يتم تجديد CSID."); break;
+            case "Install":
+                if(state=="Recoverable"){
+                    message=T("Preserve the incomplete protected setup in a separate backup folder, then install a new relay? Existing active tasks, listeners or certificate artifacts block recovery. Pause invoice synchronization first. This does not renew CSID.",
+                        "هل توافق على حفظ التثبيت غير المكتمل في مجلد احتياطي منفصل ثم تثبيت وسيط جديد؟ وجود مهمة أو منفذ نشط أو ملفات شهادات يمنع الاستعادة. أوقف المزامنة أولاً. لا يتم تجديد CSID.");
+                    break;
+                }
+                message = T("Install the loopback HTTPS relay, trust its locally generated certificate for gw-fatoora.zatca.gov.sa, modify hosts, and create a SYSTEM startup task? Other paths on that hostname will be blocked. Take a backup and pause invoice synchronization first. This does not renew CSID.", "هل توافق على تثبيت وسيط HTTPS محلي، وإضافة شهادة محلية موثوقة للنطاق gw-fatoora.zatca.gov.sa، وتعديل ملف hosts، وإنشاء مهمة تشغيل بصلاحية SYSTEM؟ ستُحظر المسارات الأخرى على هذا النطاق. خذ نسخة احتياطية وأوقف المزامنة أولاً. لا يتم تجديد CSID."); break;
             case "Repair": message = T("Repair or restart the managed relay? Pause invoice synchronization first.", "إصلاح أو إعادة تشغيل الوسيط المُدار؟ أوقف مزامنة الفواتير أولاً."); break;
             case "Renew": message = T("Renew the local TLS certificate (not CSID)? Pause invoice synchronization first.", "تجديد شهادة TLS المحلية (وليست CSID)؟ أوقف مزامنة الفواتير أولاً."); break;
             case "Remove": message = T("Remove the managed relay, local trust and hosts entry? Direct TLS may still fail. Pause invoice synchronization first.", "إزالة الوسيط المُدار والثقة المحلية ومدخل hosts؟ قد يفشل الربط المباشر. أوقف المزامنة أولاً."); break;
@@ -424,7 +432,8 @@ internal sealed class Manager : Form
                 if (DateTime.TryParse(fields[2], CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out date)) expires = date.ToString("yyyy-MM-dd HH:mm");
             }
             if (snapshot.ExitCode != 0) { state = "Unknown"; log.AppendText(snapshot.Output + "\r\n"); }
-            if (state == "Conflict") log.AppendText(T("Existing port 443, hosts mapping or task detected. Existing configuration was not changed.\r\n", "يوجد تعارض في منفذ 443 أو ملف hosts أو المهمة. لم تُعدّل الإعدادات السابقة.\r\n"));
+            else if (state == "Recoverable" || state == "Conflict") log.AppendText(snapshot.Output + "\r\n");
+            if (state == "Conflict") log.AppendText(T("A conflict or unrecognized installation was detected. Existing configuration was not changed.\r\n", "تم اكتشاف تعارض أو تثبيت غير معروف. لم تُعدّل الإعدادات السابقة.\r\n"));
         } catch (Exception ex) { state = "Unknown"; log.AppendText(ex.Message + "\r\n"); }
         finally { busy = false; UpdateState(); log.SelectionStart = log.TextLength; log.ScrollToCaret(); }
     }
@@ -462,9 +471,10 @@ internal sealed class Manager : Form
                 ClientSize=size;
                 foreach(bool rtl in new[]{false,true}) {
                     arabic=rtl;
-                    foreach(string testState in new[]{"Absent","Running","Conflict","Attention","Unknown"}) {
+                    foreach(string testState in new[]{"Absent","Running","Conflict","Attention","Unknown","Recoverable"}) {
                         state=testState;expires="2027-03-16 18:21";
                         Translate(); LayoutContent();
+                        if(state=="Recoverable" && (!buttons["Install"].Enabled || buttons["Remove"].Enabled || buttons["Repair"].Enabled))throw new Exception("Recovery action guard failed.");
                         foreach(Label c in allLabels) {
                             if(c.Width<=0 || c.Height<TextHeight(c,c.Width))throw new Exception("Label text clipped: "+c.Text);
                             if(!c.Parent.ClientRectangle.Contains(c.Bounds))throw new Exception("Label outside parent: "+c.Text);

@@ -1,6 +1,6 @@
 # Validation and release readiness
 
-Status: **1.0.0 — stable independent project release, not ZATCA/production-certified.** The maintainer reported successful operation on three Windows Server 2012 R2 installations on 17 December 2026. Exact OS build numbers and independent field logs were not supplied.
+Status: **1.0.1 — stable independent project release, not ZATCA/production-certified.** The maintainer reported successful operation on three Windows Server 2012 R2 installations on 17 December 2026. On 19–20 December two additional servers reported an incomplete setup and an Element not found error after a successful HTTPS diagnostic. One OS screenshot confirmed build 9600. The v1.0.1 fixes require follow-up field tests.
 
 | Check | Current evidence |
 | --- | --- |

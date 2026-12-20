@@ -1,9 +1,9 @@
 # ZATCA TLS Compatibility Tool
 
-**Stable release 1.0.0:** [Download the standalone bilingual EXE](https://github.com/alsnaani/zatca-legacy-tls-bridge/releases/tag/v1.0.0) (x64, .NET Framework 4.5.1, Windows Desktop Experience). No dependency download or ZIP extraction is needed for the EXE. The portable ZIP/Setup.cmd remains available. The EXE is unsigned; verify its SHA-256.
+**Stable release 1.0.1:** [Download the standalone bilingual EXE](https://github.com/alsnaani/zatca-legacy-tls-bridge/releases/tag/v1.0.1) (x64, .NET Framework 4.5.1, Windows Desktop Experience). No dependency download or ZIP extraction is needed for the EXE. The portable ZIP/Setup.cmd remains available. The EXE is unsigned; verify its SHA-256.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Release: 1.0.0](https://img.shields.io/badge/release-1.0.0-green.svg)](https://github.com/alsnaani/zatca-legacy-tls-bridge/releases/tag/v1.0.0)
+[![Release: 1.0.1](https://img.shields.io/badge/release-1.0.1-green.svg)](https://github.com/alsnaani/zatca-legacy-tls-bridge/releases/tag/v1.0.1)
 [![Platform](https://img.shields.io/badge/target-Windows%20Server%202012%20R2-0078D4.svg)](docs/VALIDATION.md)
 
 **A local TLS compatibility bridge for legacy ERP integrations with Saudi Arabia's ZATCA Fatoora invoice APIs — without changing application source code.**

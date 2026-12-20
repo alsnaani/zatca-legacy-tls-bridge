@@ -33,5 +33,5 @@ try{
         Remove-Item $ar,$en -Force -ErrorAction SilentlyContinue
         Write-Host 'Optional preview screenshots unavailable; removed unverified preview files.'
     }
-    Write-Host 'PASS: x64 WinForms build against .NET Framework 4.5.1; 120 language, scaling, viewport and status layout cases; embedded payload and read-only status.'
+    Write-Host 'PASS: x64 WinForms build against .NET Framework 4.5.1; 144 language, scaling, viewport and status layout cases; embedded payload and read-only status.'
 }finally{Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue}

@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: release-v1.0.1
+  group: release-v1.0.2
   cancel-in-progress: true
 jobs:
   publish:
@@ -18,7 +18,7 @@ jobs:
     permissions:
       contents: write
     env:
-      RELEASE_TAG: v1.0.1
+      RELEASE_TAG: v1.0.2
       ZATCA_DISPOSABLE_LAB: '1'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -57,7 +57,7 @@ jobs:
       - name: Test clean Windows lifecycle
         shell: powershell
         run: .\Relay.ps1 -Mode Lab
-      - name: Test interrupted setup and native scheduler fallback
+      - name: Test interrupted setup and post-registration scheduler fallback
         shell: powershell
         env:
           ZATCA_LAB_SCHTASKS: '1'
@@ -91,5 +91,5 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Unable to list releases.'}
           if(($existing | ConvertFrom-Json).tagName -contains $env:RELEASE_TAG){throw 'Release already exists; choose a new version.'}
           $assets=@(Get-ChildItem .\dist -File | ForEach-Object {$_.FullName})
-          & gh release create $env:RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --latest --title "ZATCA TLS Compatibility Tool $env:RELEASE_TAG" --notes-file docs/RELEASE-v1.0.1.md
+          & gh release create $env:RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --latest --title "ZATCA TLS Compatibility Tool $env:RELEASE_TAG" --notes-file docs/RELEASE-v1.0.2.md
           if($LASTEXITCODE -ne 0){throw 'Publication failed.'}

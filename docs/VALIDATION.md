@@ -1,6 +1,6 @@
 # Validation and release readiness
 
-Status: **1.0.1 — stable independent project release, not ZATCA/production-certified.** The maintainer reported successful operation on three Windows Server 2012 R2 installations on 17 December 2026. On 19–20 December two additional servers reported an incomplete setup and an Element not found error after a successful HTTPS diagnostic. One OS screenshot confirmed build 9600. The v1.0.1 fixes require follow-up field tests.
+Status: **1.0.2 — stable independent project release, not ZATCA/production-certified.** The maintainer reported successful operation on three Windows Server 2012 R2 installations on 17 December 2026. On 19–20 December two additional servers reported an incomplete setup and an Element not found error after a successful HTTPS diagnostic. One OS screenshot confirmed build 9600. On 20 December, the affected server confirmed Windows Server 2012 R2 build 9600 with PowerShell 4.0: task registration succeeded but the registered-settings check rejected the definition; exact divergent field was not logged in v1.0.1. The v1.0.2 fixes require follow-up field tests.
 
 | Check | Current evidence |
 | --- | --- |

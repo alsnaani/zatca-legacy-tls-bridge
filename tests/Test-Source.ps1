@@ -59,3 +59,33 @@ foreach($expect in @(
     if(-not $node -or $node.InnerText -cne $expect[1]){throw "Task XML invariant failed: $($expect[0])"}
 }
 Write-Host 'PASS: native task XML boot trigger, SYSTEM principal, restart settings and escaped action strings.'
+
+# Regression: legacy XML may normalize an unlimited duration or omit a default.
+# Reject real nonzero timeouts, disabled triggers and unsafe concurrency, not harmless formatting.
+foreach($name in @('Read-TaskXmlValue','Test-TaskDuration','Get-WatchConfiguration')){
+    $definition=$asts['Relay.ps1'].FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
+    if(@($definition).Count -ne 1){throw "Missing pure task validator: $name"}
+    . ([scriptblock]::Create($definition[0].Extent.Text))
+}
+$sample=Watch-TaskXml 'C:\Program Files\Test' 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' '-File "C:\Program Files\Test\Relay.ps1" -Mode Watch'
+foreach($zero in @('PT0S','PT0H','PT0M','P0DT0H0M0S','PT0.000S')){
+    $report=Get-WatchConfiguration ($sample.Replace('<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>',"<ExecutionTimeLimit>$zero</ExecutionTimeLimit>"))
+    if(-not $report.Valid){throw "Semantically zero limit rejected ($zero): $($report.Issues)"}
+}
+$defaults=$sample.Replace('<Enabled>true</Enabled>','').Replace('<AllowStartOnDemand>true</AllowStartOnDemand>','').Replace('<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>','')
+if(-not (Get-WatchConfiguration $defaults).Valid){throw 'Documented schema defaults were not accepted'}
+$bad=@(
+    $sample.Replace('<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>',''),
+    $sample.Replace('<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>','<ExecutionTimeLimit>PT72H</ExecutionTimeLimit>'),
+    $sample.Replace('<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>','<ExecutionTimeLimit>PT1S</ExecutionTimeLimit>'),
+    $sample.Replace('<Enabled>true</Enabled>','<Enabled>false</Enabled>'),
+    $sample.Replace('<AllowStartOnDemand>true</AllowStartOnDemand>','<AllowStartOnDemand>false</AllowStartOnDemand>'),
+    $sample.Replace('<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>','<MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>'),
+    $sample.Replace('<BootTrigger>','<LogonTrigger>').Replace('</BootTrigger>','</LogonTrigger>'),
+    $sample.Replace('<Count>3</Count>','<Count>1</Count>')
+)
+foreach($invalid in $bad){
+    $report=Get-WatchConfiguration $invalid
+    if($report.Valid){throw 'Unsafe or incorrect task configuration accepted'}
+}
+Write-Host 'PASS: semantic task XML validation accepts equivalent zero durations and documented defaults; rejects finite timeouts and invalid startup settings.'

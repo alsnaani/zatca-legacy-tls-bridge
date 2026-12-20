@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.2 — 2026-12-20
+
+- Fix the legacy scheduled-task validation path: inspect registered Task Scheduler XML, interpret documented defaults, and compare timeout durations semantically rather than requiring exact strings.
+- If registration succeeds but settings validation fails, verify the identity and stopped state of the task just created by this invocation, remove only that task, and retry with native schtasks.exe. No overwrite of pre-existing tasks.
+- Log the actual boot trigger, enabled/demand-start flags, execution limit, concurrency and restart settings.
+- Regression tests cover ISO zero-duration variations, omitted defaults, unsafe settings, and a real post-registration rejection followed by native re-registration and full relay lifecycle. Target-server retest remains required.
+
 ## 1.0.1 — 2026-12-20
 
 - Detect early interrupted setup without a state file; after explicit consent, preserve a verified inactive protected folder under a unique sibling backup name and install afresh. Refuse existing tasks, hosts mappings, listeners, certificate artifacts and unrecognized or unsafe paths.

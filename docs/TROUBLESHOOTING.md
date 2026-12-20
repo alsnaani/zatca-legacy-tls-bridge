@@ -53,3 +53,7 @@ If a setup or maintenance operation fails, use **Copy details** (نسخ الخط
 Close older setup windows, pause invoice synchronization, and launch the new EXE. If the incomplete directory can be verified as inactive and protected, **Recover / install** is offered. Confirm to preserve it under a unique `ZATCA-TLS-Relay-Auto.incomplete-...` sibling folder and prepare a fresh installation. If certificate artifacts, other tasks, processes, hostname mappings or a listening port are found, recovery is refused; do not delete the directory or any certificates manually.
 
 If the ScheduledTasks registration provider fails, v1.0.1 attempts a native XML-based registration only when no task already exists. A damaged or disabled Windows Task Scheduler service may still require administrator repair. Copy the full diagnostic details (phase, line, HRESULT and error ID) to support after removing sensitive information. The test only sends diagnostic GET requests.
+
+### Registered task settings rejected (v1.0.2)
+
+On a Server 2012 R2 / PowerShell 4 field test, v1.0.1 successfully created the task but then failed its registered-settings check. v1.0.2 validates the task XML using the documented settings and duration semantics, records each diagnostic setting and attempts native re-registration only for a newly created, verified, stopped task. If the task is not proven to be safe to replace, the operation stops. The precise divergent setting on the affected server was not captured in v1.0.1.

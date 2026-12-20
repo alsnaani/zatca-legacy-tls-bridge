@@ -17,8 +17,9 @@ $Utf8=New-Object System.Text.UTF8Encoding($false)
 $Latin=[Text.Encoding]::GetEncoding(28591)
 $Pin='4FA3126D8D3A11D1C4855A4F807CBAD6CF919D3A5A88B03BEA2C6372D93C40C9'
 $AdminSid='S-1-5-32-544'; $SystemSid='S-1-5-18'
-# Source version: 1.0.1 (Windows Server 2012 R2 target; field validation required)
+# Source version: 1.0.2 (Windows Server 2012 R2 target; field validation required)
 $script:Phase='Initialization'
+$script:LabTaskSettingsFallbackVerified=$false
 
 function Assert-Admin {
     $id=[Security.Principal.WindowsIdentity]::GetCurrent()
@@ -501,7 +502,7 @@ function Start-WatchTask {
 }
 function Remove-WatchTask {
     $task=Get-OwnedTask
-    if([int]$task.State -eq 4){throw 'Supervisor is still running; refusing to remove its task.'}
+    if([int]$task.State -notin @(1,3)){throw 'Supervisor state is not safely stopped/disabled; refusing to remove its task.'}
     $folder=Task-Folder
     $folder.DeleteTask($TaskName,0)
 }
@@ -526,46 +527,115 @@ function Watch-TaskXml([string]$root,[string]$exe,[string]$arguments) {
 </Task>
 "@
 }
+function Read-TaskXmlValue($doc,$ns,[string]$xpath,[string]$default=''){
+    $nodes=$doc.SelectNodes($xpath,$ns)
+    if($nodes.Count -gt 1){throw "Duplicate task setting: $xpath"}
+    if($nodes.Count -eq 0){return $default}
+    return $nodes.Item(0).InnerText.Trim()
+}
+function Test-TaskDuration([string]$value,[TimeSpan]$expected){
+    if([string]::IsNullOrWhiteSpace($value)){return $false}
+    try{return ([Xml.XmlConvert]::ToTimeSpan($value) -eq $expected)}
+    catch{return $false}
+}
+function Get-WatchConfiguration([string]$taskXml){
+    $doc=New-Object Xml.XmlDocument
+    $doc.XmlResolver=$null
+    $doc.LoadXml($taskXml)
+    $ns=New-Object Xml.XmlNamespaceManager($doc.NameTable)
+    $ns.AddNamespace('t','http://schemas.microsoft.com/windows/2004/02/mit/task')
+    if(-not $doc.SelectSingleNode('/t:Task/t:Settings',$ns)){throw 'Registered task XML lacks Settings.'}
+    $triggerCount=$doc.SelectNodes('/t:Task/t:Triggers/*',$ns).Count
+    $bootCount=$doc.SelectNodes('/t:Task/t:Triggers/t:BootTrigger',$ns).Count
+    # Defaults are the documented Task Scheduler XML defaults, not guesses about COM properties.
+    # An omitted ExecutionTimeLimit means 72 hours, never unlimited.
+    $bootEnabled=Read-TaskXmlValue $doc $ns '/t:Task/t:Triggers/t:BootTrigger/t:Enabled' 'true'
+    $enabled=Read-TaskXmlValue $doc $ns '/t:Task/t:Settings/t:Enabled' 'true'
+    $demand=Read-TaskXmlValue $doc $ns '/t:Task/t:Settings/t:AllowStartOnDemand' 'true'
+    $limit=Read-TaskXmlValue $doc $ns '/t:Task/t:Settings/t:ExecutionTimeLimit' 'PT72H'
+    $instances=Read-TaskXmlValue $doc $ns '/t:Task/t:Settings/t:MultipleInstancesPolicy' 'IgnoreNew'
+    $restart=Read-TaskXmlValue $doc $ns '/t:Task/t:Settings/t:RestartOnFailure/t:Count'
+    $interval=Read-TaskXmlValue $doc $ns '/t:Task/t:Settings/t:RestartOnFailure/t:Interval'
+    $issues=@()
+    if($triggerCount -ne 1 -or $bootCount -ne 1){$issues+='Expected exactly one boot trigger'}
+    if($bootEnabled -notin @('true','1')){$issues+='Boot trigger disabled'}
+    if($enabled -notin @('true','1')){$issues+='Task disabled'}
+    if($demand -notin @('true','1')){$issues+='Demand start disabled'}
+    if(-not (Test-TaskDuration $limit ([TimeSpan]::Zero))){$issues+='Execution time limit is not unlimited'}
+    if($instances -ne 'IgnoreNew'){$issues+='Multiple-instance policy is not IgnoreNew'}
+    if($restart -ne '3' -or -not (Test-TaskDuration $interval ([TimeSpan]::FromMinutes(1)))){$issues+='Restart policy differs from three one-minute attempts'}
+    return [PSCustomObject]@{
+        Valid=($issues.Count -eq 0)
+        Issues=($issues -join '; ')
+        Summary=("Triggers={0}; BootTriggers={1}; BootEnabled={2}; Enabled={3}; AllowStartOnDemand={4}; ExecutionTimeLimit={5}; MultipleInstances={6}; RestartCount={7}; RestartInterval={8}" -f $triggerCount,$bootCount,$bootEnabled,$enabled,$demand,$limit,$instances,$restart,$interval)
+    }
+}
+function Assert-WatchConfiguration($task){
+    Assert-TaskIdentity $task
+    $result=Get-WatchConfiguration ([string]$task.Xml)
+    Say ("Startup task settings: "+$result.Summary)
+    if(-not $result.Valid){throw ("Registered task settings rejected: "+$result.Issues)}
+}
+function Register-NativeWatch {
+    if(Get-RelayTask){throw 'Existing task detected before native registration. Refusing to overwrite.'}
+    Say 'Trying legacy-compatible native schtasks.exe with a Task Scheduler 2.0 XML definition.'
+    $xmlPath=Join-Path $Root ('watch-task-'+[Guid]::NewGuid().ToString('N')+'.xml')
+    try {
+        [IO.File]::WriteAllText($xmlPath,(Watch-TaskXml $Root (Watch-Executable) (Watch-Arguments)),[Text.Encoding]::Unicode)
+        # No /F: do not overwrite existing task. Close stdin so an unexpected prompt cannot hang.
+        $psi=New-Object Diagnostics.ProcessStartInfo
+        $psi.FileName=Join-Path $env:SystemRoot 'System32\schtasks.exe'
+        $psi.Arguments='/Create /TN "\'+$TaskName+'" /XML "'+$xmlPath+'" /RU SYSTEM'
+        $psi.UseShellExecute=$false; $psi.CreateNoWindow=$true
+        $psi.RedirectStandardInput=$true; $psi.RedirectStandardOutput=$true; $psi.RedirectStandardError=$true
+        $proc=[Diagnostics.Process]::Start($psi)
+        try{
+            $proc.StandardInput.Close()
+            $outTask=$proc.StandardOutput.ReadToEndAsync(); $errTask=$proc.StandardError.ReadToEndAsync()
+            if(-not $proc.WaitForExit(60000)){try{$proc.Kill()}catch{}; throw 'Native task registration timed out.'}
+            if($outTask.Result){Say $outTask.Result.Trim()}
+            if($errTask.Result){Write-Warning $errTask.Result.Trim()}
+            if($proc.ExitCode -ne 0){throw "Native schtasks registration failed (exit $($proc.ExitCode))."}
+        }finally{$proc.Dispose()}
+    }finally{if(Test-Path -LiteralPath $xmlPath){Remove-Item -LiteralPath $xmlPath -Force}}
+    Say 'Startup task registered through native schtasks.exe.'
+    Assert-WatchConfiguration (Get-OwnedTask)
+}
 function Register-Watch {
     if(Get-RelayTask){throw 'Scheduled task name already exists.'}
+    $created=$false
     try{
-        if($Mode -eq 'Lab' -and $env:ZATCA_LAB_SCHTASKS -eq '1'){throw 'Synthetic ScheduledTasks provider failure (hosted lab only).'}
         $a=New-ScheduledTaskAction -Execute (Watch-Executable) -Argument (Watch-Arguments) -WorkingDirectory $Root
         $t=New-ScheduledTaskTrigger -AtStartup
-        $s=New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+        $limit=[TimeSpan]::Zero
+        if($Mode -eq 'Lab' -and $env:ZATCA_LAB_SCHTASKS -eq '1'){
+            # Disposable hosted lab only: reproduce a task that was created successfully
+            # but has a nonzero execution limit, to exercise post-registration fallback.
+            $limit=[TimeSpan]::FromHours(1)
+            Say 'LAB: deliberately registering an invalid finite timeout before native fallback.'
+        }
+        $s=New-ScheduledTaskSettingsSet -ExecutionTimeLimit $limit -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
         Register-ScheduledTask -TaskName $TaskName -Action $a -Trigger $t -Settings $s -User 'SYSTEM' -RunLevel Highest -Description 'Local-only ZATCA TLS relay; renews local leaf and monitors nginx.' | Out-Null
+        $created=$true
         Say 'Startup task registered through ScheduledTasks.'
+        Assert-WatchConfiguration (Get-OwnedTask)
+        return
     }catch{
-        Write-Warning ('ScheduledTasks provider failed: '+(Error-Detail $_))
-        # Never overwrite an existing task, even if the primary API partially succeeded.
-        if(Get-RelayTask){throw 'Task appeared after the registration error. Refusing to overwrite; review rollback details.'}
-        Say 'Trying legacy-compatible native schtasks.exe with a Task Scheduler 2.0 XML definition.'
-        $xmlPath=Join-Path $Root ('watch-task-'+[Guid]::NewGuid().ToString('N')+'.xml')
-        try {
-            [IO.File]::WriteAllText($xmlPath,(Watch-TaskXml $Root (Watch-Executable) (Watch-Arguments)),[Text.Encoding]::Unicode)
-            # No /F: do not overwrite existing task. Close stdin so an unexpected prompt cannot hang.
-            $psi=New-Object Diagnostics.ProcessStartInfo
-            $psi.FileName=Join-Path $env:SystemRoot 'System32\schtasks.exe'
-            $psi.Arguments='/Create /TN "\'+$TaskName+'" /XML "'+$xmlPath+'" /RU SYSTEM'
-            $psi.UseShellExecute=$false; $psi.CreateNoWindow=$true
-            $psi.RedirectStandardInput=$true; $psi.RedirectStandardOutput=$true; $psi.RedirectStandardError=$true
-            $proc=[Diagnostics.Process]::Start($psi)
-            try{
-                $proc.StandardInput.Close()
-                $outTask=$proc.StandardOutput.ReadToEndAsync(); $errTask=$proc.StandardError.ReadToEndAsync()
-                if(-not $proc.WaitForExit(60000)){try{$proc.Kill()}catch{}; throw 'Native task registration timed out.'}
-                if($outTask.Result){Say $outTask.Result.Trim()}
-                if($errTask.Result){Write-Warning $errTask.Result.Trim()}
-                if($proc.ExitCode -ne 0){throw "Native schtasks registration failed (exit $($proc.ExitCode))."}
-            }finally{$proc.Dispose()}
-        }finally{if(Test-Path -LiteralPath $xmlPath){Remove-Item -LiteralPath $xmlPath -Force}}
-        Say 'Startup task registered through native schtasks.exe.'
+        Write-Warning ('ScheduledTasks registration or validation failed: '+(Error-Detail $_))
+        $existing=Get-RelayTask
+        if($existing){
+            # Only the task successfully created by this invocation may be removed.
+            # Never replace a task whose origin, identity or stopped status is uncertain.
+            if(-not $created){throw 'Task appeared after the registration error. Refusing to overwrite; review rollback details.'}
+            Assert-TaskIdentity $existing
+            if([int]$existing.State -notin @(1,3)){throw 'New task is not safely stopped/disabled. Refusing to replace it.'}
+            Remove-WatchTask
+            if(Get-RelayTask){throw 'Task still exists after cleanup; native registration refused.'}
+            Say 'Removed only the newly created invalid task; trying native registration.'
+            if($Mode -eq 'Lab' -and $env:ZATCA_LAB_SCHTASKS -eq '1'){$script:LabTaskSettingsFallbackVerified=$true}
+        }
     }
-    $task=Get-OwnedTask
-    $def=$task.Definition
-    if($def.Triggers.Count -ne 1 -or [int]$def.Triggers.Item(1).Type -ne 8 -or -not $def.Triggers.Item(1).Enabled -or -not $def.Settings.Enabled -or -not $def.Settings.AllowDemandStart -or $def.Settings.ExecutionTimeLimit -notin @('PT0S','PT0H0M0S') -or [int]$def.Settings.MultipleInstances -ne 2){
-        throw 'Registered task does not have the expected boot trigger and supervisor settings.'
-    }
+    Register-NativeWatch
 }
 function Assert-NoTaskReference($folder){
     $tasks=$folder.GetTasks(1)
@@ -883,7 +953,8 @@ function Invoke-DisposableLab {
             if($matches.Count -ne 1){throw 'Lab: expected exactly one synthetic protected backup.'}
             $backup=$matches[0].FullName
             if((Get-Content -LiteralPath (Join-Path $backup 'test-marker.txt') -Raw).Trim() -ne 'synthetic-only'){throw 'Lab: backup data changed.'}
-            Say 'LAB PASS: incomplete directory preserved; new installation uses native scheduler fallback.'
+            if(-not $script:LabTaskSettingsFallbackVerified){throw 'Lab: post-registration validation fallback was not exercised.'}
+            Say 'LAB PASS: incomplete directory preserved; invalid registered task safely replaced using native scheduler fallback.'
         }
         $before=State
         if(-not (Running)){throw 'Lab: relay not running after installation'}

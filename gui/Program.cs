@@ -18,8 +18,8 @@ using System.Windows.Forms;
 [assembly: AssemblyCopyright("Copyright (c) 2026 Ahmed Al-Sanaani")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.5.1")]
 [assembly: AssemblyProduct("ZATCA TLS Compatibility Tool")]
-[assembly: AssemblyVersion("1.0.2.0")]
-[assembly: AssemblyFileVersion("1.0.2.0")]
+[assembly: AssemblyVersion("1.0.3.0")]
+[assembly: AssemblyFileVersion("1.0.3.0")]
 
 internal static class Program
 {
@@ -109,7 +109,7 @@ internal sealed class Manager : Form
     private readonly Label heading, subtitle, credit, status, expiry, warning, diagnosticTitle;
     private readonly LinkLabel footer;
     private const string SupportEmail = "alsnaani@gmail.com";
-    private const string ProductVersionText = "1.0.2";
+    private const string ProductVersionText = "1.0.3";
     private readonly Button language, clear, copyDetails, about;
     private readonly RichTextBox log;
     private readonly ProgressBar progress;
@@ -294,7 +294,7 @@ internal sealed class Manager : Form
         heading.Text = T("ZATCA TLS Compatibility Tool", "أداة توافق الربط مع هيئة الزكاة");
         Text=heading.Text;
         credit.TextAlign=arabic ? ContentAlignment.MiddleRight : ContentAlignment.MiddleLeft;
-        subtitle.Text = T("TLS connection compatibility for legacy systems  •  v1.0.2", "معالجة مشكلات اتصال TLS للأنظمة القديمة  •  v1.0.2");
+        subtitle.Text = T("TLS connection compatibility for legacy systems  •  v1.0.3", "معالجة مشكلات اتصال TLS للأنظمة القديمة  •  v1.0.3");
         language.Text = T("العربية", "English");
         buttons["Install"].Text = T("Install bridge", "تثبيت الربط");
         buttons["Verify"].Text = T("Test connection", "فحص الربط");
@@ -354,7 +354,7 @@ internal sealed class Manager : Form
             title.RightToLeft=arabic?RightToLeft.Yes:RightToLeft.No;
             var details=LabelOf(12,muted,false);
             details.RightToLeft=arabic?RightToLeft.Yes:RightToLeft.No;
-            details.Text=T("Developer: Ahmed Al-Sanaani\r\nVersion: 1.0.2 • MIT • Independent project","المطور: أحمد الصنعاني\r\nالإصدار: 1.0.2 • MIT • مشروع مستقل");
+            details.Text=T("Developer: Ahmed Al-Sanaani\r\nVersion: 1.0.3 • MIT • Independent project","المطور: أحمد الصنعاني\r\nالإصدار: 1.0.3 • MIT • مشروع مستقل");
             var email=new LinkLabel { Font=new Font("Tahoma",11),Text=SupportEmail,TextAlign=ContentAlignment.MiddleCenter,RightToLeft=RightToLeft.No };
             email.LinkClicked+=delegate { OpenSupportEmail(); };
             var link=new LinkLabel { Font=new Font("Tahoma",11),Text=T("Project source and support on GitHub","الكود المصدري والدعم على GitHub"),TextAlign=ContentAlignment.MiddleCenter };

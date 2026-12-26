@@ -1,6 +1,6 @@
 # Dependency preparation and integrity
 
-The beta uses the exact versions from the maintainer's reported successful manual setup. Dependencies are not fetched at runtime by the SYSTEM supervisor. Downloaded archives are not committed to Git. Preparation pins their SHA256 and rejects changes; no signature/verification bypass is provided.
+The project uses the exact versions from the maintainer's reported successful manual setup. Dependencies are not fetched at runtime by the SYSTEM supervisor. Downloaded archives are not committed to Git. Preparation pins their SHA256 and rejects changes; no signature/verification bypass is provided.
 
 | Item | Exact source | SHA256 |
 | --- | --- | --- |
@@ -25,3 +25,10 @@ The script extracts fixed entries only, including the original Nginx library lic
 If OpenSSL is already installed in the expected vendor path, setup verifies and copies its signed executable and libraries. Otherwise it verifies the official MSI, creates an administrative image inside the protected relay directory, copies the signed CLI and DLLs, then removes the temporary package/image. It does not install OpenSSL globally, modify PATH, install a FIPS provider, or claim FIPS validation. The MSI and binaries must have a valid Authenticode signature and expected publisher identity. If the legacy OS cannot validate the publisher, setup stops; do not import arbitrary roots to force a signature to pass. The original EXE-based bundle was superseded by this MSI extraction approach after the vendor's unattended installer failed at its fipsinstall custom action in the lab.
 
 New vendor versions, roots or hashes require code review, compatibility checks and a new release. No automatic upgrade to unpinned executables is implemented.
+
+
+## Dependency review — 26 December 2026
+
+- [Nginx downloads](https://nginx.org/en/download.html) and [security advisories](https://nginx.org/en/security_advisories.html) list 1.31.11 as the current mainline release. The v1.0.3 release workflow gates publication on an independent verification of the pinned archive and detached signature against public keys obtained from the [official key list](https://nginx.org/en/pgp_keys.html). This supplements, not replaces, the SHA256 checks.
+- [OpenSSL's 22 December 2026 advisory](https://openssl-library.org/news/vulnerabilities-4.1/) lists three low-severity issues with fixes identified for 4.1.2 (and corresponding fixes for some other branches). The official [Windows installer releases](https://github.com/openssl/installer/releases) still list publish/4.1.1-2 as the latest packaged MSI at review time. Do not equate the separate local OpenSSL CLI with the OpenSSL version compiled into Nginx. The CLI handles small, locally generated certificates; the relay uses HTTPS, not DTLS, and verifies the upstream certificate. This does not constitute a complete vulnerability assessment of embedded OpenSSL or a claim that the libraries are fully patched. Revisit both vendor packages when verified updates become available.
+- No third-party repackaged binary or self-signed code-signing certificate has been substituted.

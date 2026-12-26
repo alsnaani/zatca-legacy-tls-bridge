@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.3 — 2026-12-26
+
+- Atomically write state and maintenance configuration; test failed replacement.
+- Verify certificate trust cleanup and restored TLS after failed renewal; retain recovery artifacts on uncertainty.
+- Refuse rollback task modification when creation was not confirmed; validate status and connection under the maintenance lock.
+- Verify the official Nginx detached PGP signature before releasing.
+- Document dependency advisories, upgrade and antivirus reporting limitations.
+
 ## 1.0.2 — 2026-12-20
 
 - Fix the legacy scheduled-task validation path: inspect registered Task Scheduler XML, interpret documented defaults, and compare timeout durations semantically rather than requiring exact strings.

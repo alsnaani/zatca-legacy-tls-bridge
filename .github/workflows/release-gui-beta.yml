@@ -8,17 +8,29 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: release-v1.0.2
+  group: release-v1.0.3
   cancel-in-progress: true
 jobs:
+  verify-nginx:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify Nginx publisher signature and pinned SHA256
+        run: bash tests/Verify-NginxVendor.sh
   publish:
+    needs: verify-nginx
     if: github.ref == 'refs/heads/main'
     runs-on: windows-2022
     timeout-minutes: 30
     permissions:
       contents: write
     env:
-      RELEASE_TAG: v1.0.2
+      RELEASE_TAG: v1.0.3
       ZATCA_DISPOSABLE_LAB: '1'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -91,5 +103,5 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Unable to list releases.'}
           if(($existing | ConvertFrom-Json).tagName -contains $env:RELEASE_TAG){throw 'Release already exists; choose a new version.'}
           $assets=@(Get-ChildItem .\dist -File | ForEach-Object {$_.FullName})
-          & gh release create $env:RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --latest --title "ZATCA TLS Compatibility Tool $env:RELEASE_TAG" --notes-file docs/RELEASE-v1.0.2.md
+          & gh release create $env:RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --latest --title "ZATCA TLS Compatibility Tool $env:RELEASE_TAG" --notes-file docs/RELEASE-v1.0.3.md
           if($LASTEXITCODE -ne 0){throw 'Publication failed.'}

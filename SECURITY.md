@@ -21,3 +21,8 @@ Use [GitHub private vulnerability reporting](https://github.com/alsnaani/zatca-l
 Never include invoice XML, taxpayer identifiers, credentials, CSID secrets, private keys, AnyDesk identifiers or unredacted customer logs. Provide the affected version, environment, minimal reproduction and impact.
 
 For general installation/support errors, email [alsnaani@gmail.com](mailto:alsnaani@gmail.com) after reviewing and redacting copied diagnostics. The GUI does not transmit logs automatically.
+
+
+## Antivirus and executable authenticity
+
+The published EXE is unsigned. SHA256 helps verify that a file matches a published release; it does not prove that the file is safe. Local certificate trust, hostname changes, elevated installation and a SYSTEM task are security-sensitive operations; they require authorization and may trigger endpoint-protection alerts. Do not disable protection or use broad exclusions to force installation. If an alert occurs, stop and retain the detection name, product/version and release SHA256. Submit only the public release executable (never a customer's installed directory or keys) to [Kaspersky Threat Intelligence Portal](https://opentip.kaspersky.com/) or your security vendor for an independent verdict. No automatic submission or antivirus management is performed. A trusted Authenticode signing identity would be required to sign future EXE releases; no signing approval is claimed.

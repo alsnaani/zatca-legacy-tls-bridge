@@ -1,6 +1,6 @@
 # Validation and release readiness
 
-Status: **1.0.2 — stable independent project release, not ZATCA/production-certified.** The maintainer reported successful operation on three Windows Server 2012 R2 installations on 17 December 2026. On 19–20 December two additional servers reported an incomplete setup and an Element not found error after a successful HTTPS diagnostic. One OS screenshot confirmed build 9600. On 20 December, the affected server confirmed Windows Server 2012 R2 build 9600 with PowerShell 4.0: task registration succeeded but the registered-settings check rejected the definition; exact divergent field was not logged in v1.0.1. The v1.0.2 fixes require follow-up field tests.
+Status: **1.0.3 — stable independent project release, not ZATCA/production-certified.** The maintainer reported successful operation on three Windows Server 2012 R2 installations on 17 December 2026. On 19–20 December two additional servers reported an incomplete setup and an Element not found error after a successful HTTPS diagnostic. One OS screenshot confirmed build 9600. On 20 December, the affected server confirmed Windows Server 2012 R2 build 9600 with PowerShell 4.0: task registration succeeded but the registered-settings check rejected the definition; exact divergent field was not logged in v1.0.1. The v1.0.2 fixes require follow-up field tests.
 
 | Check | Current evidence |
 | --- | --- |
@@ -33,3 +33,8 @@ Status: **1.0.2 — stable independent project release, not ZATCA/production-cer
 - [ ] Document results with OS build, exact dependencies, and sanitized excerpts.
 
 Source CI checks parsing and configuration without API requests. The separate hosted integration and release workflows test privileged lifecycle operations using only an authorized diagnostic GET, not a real invoice. Field results on the three systems are reported by the maintainer.
+
+
+## v1.0.3 checks
+
+Release publication is gated by independent Nginx PGP and SHA256 verification, PowerShell parsing, isolated atomic-write and mocked renewal fault tests, GUI build/layout tests, and both normal and scheduler-fallback Windows lifecycle tests. Check the [Actions records](https://github.com/alsnaani/zatca-legacy-tls-bridge/actions) for the exact release commit. Field results on the new version and independent antivirus analysis remain pending.

@@ -89,3 +89,66 @@ foreach($invalid in $bad){
     if($report.Valid){throw 'Unsafe or incorrect task configuration accepted'}
 }
 Write-Host 'PASS: semantic task XML validation accepts equivalent zero durations and documented defaults; rejects finite timeouts and invalid startup settings.'
+
+# Regression: atomic state replacement uses a disposable, isolated file only.
+# Stub owner normalization because this is an offline non-admin test.
+$def=$asts['Relay.ps1'].FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Write-AtomicText'},$true)
+. ([scriptblock]::Create($def[0].Extent.Text))
+function Set-ManagedOwner([string]$path){}
+function SafePath([string]$path){if((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Unexpected link'}}
+$Utf8=New-Object System.Text.UTF8Encoding($false)
+$testDir=Join-Path ([IO.Path]::GetTempPath()) ('zatca-atomic-'+[Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $testDir | Out-Null
+try{
+    $file=Join-Path $testDir 'state.json'
+    Write-AtomicText $file '{"revision":1}'
+    if((Get-Content $file -Raw | ConvertFrom-Json).revision -ne 1){throw 'Atomic first write failed'}
+    Write-AtomicText $file '{"revision":2}'
+    if((Get-Content $file -Raw | ConvertFrom-Json).revision -ne 2){throw 'Atomic replacement failed'}
+    $hold=[IO.File]::Open($file,'Open','Read','None')
+    try{
+        $failed=$false
+        try{Write-AtomicText $file '{"revision":3}'}catch{$failed=$true}
+        if(-not $failed){throw 'Expected exclusive lock to prevent replacement'}
+    }finally{$hold.Dispose()}
+    if((Get-Content $file -Raw | ConvertFrom-Json).revision -ne 2){throw 'Failed write damaged previous state'}
+    if(@(Get-ChildItem -LiteralPath $testDir -Force).Count -ne 1){throw 'Atomic write left temporary files'}
+    Write-Host 'PASS: atomic state creation, replacement and locked-file rollback.'
+}finally{Remove-Item -LiteralPath $testDir -Recurse -Force}
+
+# Renewal fault injection: evaluate only the function with mocked OS/network/cert operations.
+# No live TLS, certificate store, scheduler, hosts or process changes.
+$renewAst=$asts['Relay.ps1'].FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Renew'},$true)
+. ([scriptblock]::Create($renewAst[0].Extent.Text))
+$oldGen='g-11111111111111111111111111111111'
+$newGen='g-22222222222222222222222222222222'
+$oldThumb='1111111111111111111111111111111111111111'
+$newThumb='2222222222222222222222222222222222222222'
+function State { [PSCustomObject]@{Complete=$true;Generation=$oldGen;Thumbprint=$oldThumb;Expires='2027-01-01';Dns='192.0.2.53'} }
+function Check-CA {}
+function Resolver {'192.0.2.53'}
+function Make-Cert {[PSCustomObject]@{Generation=$newGen;Thumbprint=$newThumb;Expires='2027-03-01'}}
+function Normalize-Owners {}
+function Nginx-Command([string]$argsText){}
+function Reload-Relay {}
+function Write-AtomicText([string]$path,[string]$value){}
+function Save-State($state){throw 'Mock: state must not be committed after failed candidate test'}
+function Test-WithRetry([string]$thumb){
+    if($thumb -eq $newThumb -or $script:failRestore){throw 'Mock TLS verification failure'}
+}
+function Remove-Generation([string]$generation){$script:removed+=@($generation)}
+function Log([string]$message){}
+function Say([string]$message){}
+$Conf=[IO.Path]::GetTempFileName()
+try{
+    foreach($restoreFails in @($false,$true)){
+        $script:removed=@()
+        $script:failRestore=$restoreFails
+        $failure=$false
+        try{Renew}catch{if($_.Exception.Message -ne 'Mock TLS verification failure'){throw};$failure=$true}
+        if(-not $failure){throw 'Expected renewal failure'}
+        if($restoreFails -and $script:removed.Count -ne 0){throw 'Unverified rollback removed certificate recovery files'}
+        if(-not $restoreFails -and ($script:removed.Count -ne 1 -or $script:removed[0] -ne $newGen)){throw 'Verified restoration did not retire only the candidate generation'}
+    }
+    Write-Host 'PASS: failed renewal removes only candidate trust after verified rollback; uncertain rollback preserves recovery files.'
+}finally{Remove-Item -LiteralPath $Conf -Force}

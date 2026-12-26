@@ -17,9 +17,10 @@ $Utf8=New-Object System.Text.UTF8Encoding($false)
 $Latin=[Text.Encoding]::GetEncoding(28591)
 $Pin='4FA3126D8D3A11D1C4855A4F807CBAD6CF919D3A5A88B03BEA2C6372D93C40C9'
 $AdminSid='S-1-5-32-544'; $SystemSid='S-1-5-18'
-# Source version: 1.0.2 (Windows Server 2012 R2 target; field validation required)
+# Source version: 1.0.3 (Windows Server 2012 R2 target; field validation required)
 $script:Phase='Initialization'
 $script:LabTaskSettingsFallbackVerified=$false
+$script:CreatedWatchTask=$false
 
 function Assert-Admin {
     $id=[Security.Principal.WindowsIdentity]::GetCurrent()
@@ -39,8 +40,8 @@ function Report-OS {
     catch{Write-Warning 'Windows build could not be queried.'}
 }
 function Log([string]$m){
-    if(Test-Path (Join-Path $Root 'logs')){
-        try { $f=Join-Path $Root 'logs\manager.log'; if((Test-Path $f) -and (Get-Item $f).Length -gt 262144){Clear-Content -LiteralPath $f}; Add-Content -LiteralPath $f -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss')+' '+$m) -Encoding UTF8 } catch {}
+    if(Test-Path -LiteralPath (Join-Path $Root 'logs\manager.log') -PathType Leaf){
+        try { Assert-ProtectedTree; $f=Join-Path $Root 'logs\manager.log'; if((Test-Path $f) -and (Get-Item $f).Length -gt 262144){Clear-Content -LiteralPath $f}; Add-Content -LiteralPath $f -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss')+' '+$m) -Encoding UTF8 } catch {}
     }
 }
 function Hash([string]$path,[string]$expected){
@@ -120,9 +121,35 @@ function Assert-Managed {
     Assert-ProtectedTree
     $state=Get-Content -LiteralPath $StateFile -Raw | ConvertFrom-Json
     if($state.Product -ne 'ZATCA-Relay-Auto-v1'){throw 'Unknown state file.'}
+    if($state.Complete -isnot [bool] -or $state.Generation -notmatch '^g-[a-f0-9]{32}$' -or $state.Thumbprint -notmatch '^[a-fA-F0-9]{40}$'){throw 'Invalid managed state. Manual review required.'}
+    $expiry=[datetime]::MinValue
+    if(-not [datetime]::TryParse([string]$state.Expires,[ref]$expiry)){throw 'Invalid certificate expiry in managed state.'}
     return $state
 }
-function Save-State($state){[IO.File]::WriteAllText($StateFile,($state | ConvertTo-Json -Depth 4),$Utf8)}
+# State updates must leave either the previous complete JSON or the new JSON.
+# The same-volume temporary file inherits the protected installation ACL.
+function Write-AtomicText([string]$path,[string]$value){
+    $tmp=Join-Path (Split-Path -Parent $path) ('.write-'+[Guid]::NewGuid().ToString('N')+'.tmp')
+    $backup=$tmp+'.previous'
+    try{
+        $stream=[IO.File]::Open($tmp,'CreateNew','Write','None')
+        try{
+            $bytes=$Utf8.GetBytes($value)
+            $stream.Write($bytes,0,$bytes.Length)
+            $stream.Flush($true)
+        }finally{$stream.Dispose()}
+        Set-ManagedOwner $tmp
+        if(Test-Path -LiteralPath $path){
+            SafePath $path
+            [IO.File]::Replace($tmp,$path,$backup)
+        }else{[IO.File]::Move($tmp,$path)}
+    }finally{
+        foreach($file in @($tmp,$backup)){
+            if(Test-Path -LiteralPath $file){try{Remove-Item -LiteralPath $file -Force}catch{Write-Warning ('Temporary state-write file retained: '+$file)}}
+        }
+    }
+}
+function Save-State($state){Write-AtomicText $StateFile ($state | ConvertTo-Json -Depth 4)}
 function State {Get-Content -LiteralPath $StateFile -Raw | ConvertFrom-Json}
 function Lock {
     SafePath (Join-Path $Root 'manager.lock')
@@ -281,25 +308,54 @@ function Make-Cert {
     $gen='g-'+[Guid]::NewGuid().ToString('N')
     $dir=Join-Path (Join-Path $Root 'private') $gen
     New-Item -ItemType Directory -Path $dir | Out-Null
-    $key=Join-Path $dir 'local.key'; $crt=Join-Path $dir 'local.crt'; $der=Join-Path $dir 'local.cer'
-    $cnf=Join-Path $Root 'conf\openssl.cnf'
-    [IO.File]::WriteAllText($cnf,"[req]`n[dn]`n",$Utf8)
-    SSL-Run @('genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:3072','-out',$key) | Out-Null
-    SSL-Run @('req','-new','-x509','-key',$key,'-sha256','-days','90','-subj','/CN=ZATCA Local TLS Relay Auto','-config',$cnf,'-addext',('subjectAltName=DNS:'+$HostName),'-addext','basicConstraints=critical,CA:FALSE','-addext','keyUsage=critical,digitalSignature,keyEncipherment','-addext','extendedKeyUsage=serverAuth','-out',$crt) | Out-Null
-    SSL-Run @('x509','-in',$crt,'-outform','DER','-out',$der) | Out-Null
-    $cert=New-Object Security.Cryptography.X509Certificates.X509Certificate2($der)
-    $store=New-Object Security.Cryptography.X509Certificates.X509Store('Root','LocalMachine')
-    try{$store.Open('ReadWrite');$store.Add($cert)}finally{$store.Close()}
-    return [PSCustomObject]@{Generation=$gen;Thumbprint=$cert.Thumbprint;Expires=$cert.NotAfter.ToString('o')}
+    $trustAttempted=$false
+    try{
+        $key=Join-Path $dir 'local.key'; $crt=Join-Path $dir 'local.crt'; $der=Join-Path $dir 'local.cer'
+        $cnf=Join-Path $Root 'conf\openssl.cnf'
+        [IO.File]::WriteAllText($cnf,"[req]`n[dn]`n",$Utf8)
+        SSL-Run @('genpkey','-algorithm','RSA','-pkeyopt','rsa_keygen_bits:3072','-out',$key) | Out-Null
+        SSL-Run @('req','-new','-x509','-key',$key,'-sha256','-days','90','-subj','/CN=ZATCA Local TLS Relay Auto','-config',$cnf,'-addext',('subjectAltName=DNS:'+$HostName),'-addext','basicConstraints=critical,CA:FALSE','-addext','keyUsage=critical,digitalSignature,keyEncipherment','-addext','extendedKeyUsage=serverAuth','-out',$crt) | Out-Null
+        SSL-Run @('x509','-in',$crt,'-outform','DER','-out',$der) | Out-Null
+        $cert=New-Object Security.Cryptography.X509Certificates.X509Certificate2($der)
+        $store=New-Object Security.Cryptography.X509Certificates.X509Store('Root','LocalMachine')
+        try{$store.Open('ReadWrite');$trustAttempted=$true;$store.Add($cert)}finally{$store.Close()}
+        $result=[PSCustomObject]@{Generation=$gen;Thumbprint=$cert.Thumbprint;Expires=$cert.NotAfter.ToString('o')}
+        $cert.Reset()
+        return $result
+    }catch{
+        $failure=$_
+        try{Remove-Generation $gen -AllowIncomplete:(-not $trustAttempted)}catch{Write-Warning ('Certificate creation cleanup incomplete; recovery files retained: '+$_.Exception.Message)}
+        throw $failure
+    }
 }
 function Remove-Cert([string]$thumb){
-    if($thumb -notmatch '^[0-9A-Fa-f]{40}$'){return}
+    if($thumb -notmatch '^[0-9A-Fa-f]{40}$'){throw 'Invalid managed certificate thumbprint.'}
     $store=New-Object Security.Cryptography.X509Certificates.X509Store('Root','LocalMachine')
     try{
         $store.Open('ReadWrite')
         $found=$store.Certificates.Find('FindByThumbprint',$thumb,$false)
-        foreach($c in $found){if($c.Subject -eq 'CN=ZATCA Local TLS Relay Auto'){$store.Remove($c)}}
+        foreach($c in $found){
+            if($c.Subject -ne 'CN=ZATCA Local TLS Relay Auto'){throw 'Certificate does not match the managed relay identity.'}
+            $store.Remove($c)
+        }
+        if($store.Certificates.Find('FindByThumbprint',$thumb,$false).Count -ne 0){throw 'Managed certificate remains trusted; preserving its recovery files.'}
     }finally{$store.Close()}
+}
+function Remove-Generation([string]$gen,[switch]$AllowIncomplete){
+    if($gen -notmatch '^g-[a-f0-9]{32}$'){throw 'Invalid certificate generation.'}
+    $dir=Join-Path (Join-Path $Root 'private') $gen
+    if(-not (Test-Path -LiteralPath $dir)){throw 'Missing certificate generation; manual review required.'}
+    Get-SafeTree $dir | Out-Null
+    $der=Join-Path $dir 'local.cer'
+    if(Test-Path -LiteralPath $der){
+        $cert=New-Object Security.Cryptography.X509Certificates.X509Certificate2($der)
+        try{
+            if($cert.Subject -ne 'CN=ZATCA Local TLS Relay Auto'){throw 'Unexpected certificate in generated directory.'}
+            Remove-Cert $cert.Thumbprint
+        }finally{$cert.Reset()}
+    }elseif(-not $AllowIncomplete){throw 'Missing generated certificate file; cannot verify trust removal. Recovery files retained.'}
+    # Only the creation code can prove that no trust-store add was attempted.
+    Remove-Item -LiteralPath $dir -Recurse -Force
 }
 function Config([string]$gen,[string]$dns){
     if($gen -notmatch '^g-[a-f0-9]{32}$' -or $dns -notmatch '^\d{1,3}(\.\d{1,3}){3}$'){throw 'Invalid config parameters'}
@@ -506,6 +562,15 @@ function Remove-WatchTask {
     $folder=Task-Folder
     $folder.DeleteTask($TaskName,0)
 }
+function Verify-Current {
+    $lock=Lock
+    try{
+        $st=Assert-Managed
+        Test-WithRetry $st.Thumbprint
+        Assert-WatchConfiguration (Get-OwnedTask)
+        Show-WatchTask
+    }finally{$lock.Dispose()}
+}
 function Show-WatchTask {
     $task=Get-OwnedTask
     $status=switch([int]$task.State){0{'Unknown'} 1{'Disabled'} 2{'Queued'} 3{'Ready'} 4{'Running'} default{'Unknown'}}
@@ -596,6 +661,7 @@ function Register-NativeWatch {
             if($outTask.Result){Say $outTask.Result.Trim()}
             if($errTask.Result){Write-Warning $errTask.Result.Trim()}
             if($proc.ExitCode -ne 0){throw "Native schtasks registration failed (exit $($proc.ExitCode))."}
+            $script:CreatedWatchTask=$true
         }finally{$proc.Dispose()}
     }finally{if(Test-Path -LiteralPath $xmlPath){Remove-Item -LiteralPath $xmlPath -Force}}
     Say 'Startup task registered through native schtasks.exe.'
@@ -617,6 +683,7 @@ function Register-Watch {
         $s=New-ScheduledTaskSettingsSet -ExecutionTimeLimit $limit -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
         Register-ScheduledTask -TaskName $TaskName -Action $a -Trigger $t -Settings $s -User 'SYSTEM' -RunLevel Highest -Description 'Local-only ZATCA TLS relay; renews local leaf and monitors nginx.' | Out-Null
         $created=$true
+        $script:CreatedWatchTask=$true
         Say 'Startup task registered through ScheduledTasks.'
         Assert-WatchConfiguration (Get-OwnedTask)
         return
@@ -631,10 +698,12 @@ function Register-Watch {
             if([int]$existing.State -notin @(1,3)){throw 'New task is not safely stopped/disabled. Refusing to replace it.'}
             Remove-WatchTask
             if(Get-RelayTask){throw 'Task still exists after cleanup; native registration refused.'}
+            $script:CreatedWatchTask=$false
             Say 'Removed only the newly created invalid task; trying native registration.'
             if($Mode -eq 'Lab' -and $env:ZATCA_LAB_SCHTASKS -eq '1'){$script:LabTaskSettingsFallbackVerified=$true}
         }
     }
+    $script:CreatedWatchTask=$false
     Register-NativeWatch
 }
 function Assert-NoTaskReference($folder){
@@ -680,11 +749,11 @@ function Repair-Core {
     $oldConfig=[IO.File]::ReadAllText($Conf)
     if($newDns -ne $st.Dns){
         try{
-            [IO.File]::WriteAllText($Conf,(Config $st.Generation $newDns),$Utf8)
+            Write-AtomicText $Conf (Config $st.Generation $newDns)
             Nginx-Command '-t -c conf/relay.conf'; Reload-Relay
             Test-WithRetry $st.Thumbprint $false
             $st.Dns=$newDns; Save-State $st
-        }catch{[IO.File]::WriteAllText($Conf,$oldConfig,$Utf8);Reload-Relay;throw}
+        }catch{Write-AtomicText $Conf $oldConfig;Reload-Relay;throw}
     }else{Start-Relay}
     Add-Host;Test-WithRetry $st.Thumbprint
 }
@@ -728,22 +797,31 @@ function Renew {
     try {
         $new=Make-Cert
         Normalize-Owners
-        [IO.File]::WriteAllText($Conf,(Config $new.Generation $dns),$Utf8)
+        Write-AtomicText $Conf (Config $new.Generation $dns)
         Nginx-Command '-t -c conf/relay.conf'
         Reload-Relay
         Test-WithRetry $new.Thumbprint
-        $oldThumb=$st.Thumbprint; $oldGen=$st.Generation
+        $oldGen=$st.Generation
         $st.Generation=$new.Generation; $st.Thumbprint=$new.Thumbprint; $st.Expires=$new.Expires; $st.Dns=$dns
         Save-State $st
     } catch {
-        [IO.File]::WriteAllText($Conf,$oldConfig,$Utf8)
-        try{Reload-Relay}catch{Log 'Renewal rollback: nginx reload needs manual review.'}
-        if($new){Remove-Cert $new.Thumbprint}
-        throw
+        $failure=$_
+        try{
+            Write-AtomicText $Conf $oldConfig
+            Reload-Relay
+            # Re-read committed state; never discard the new trust if restoration is uncertain.
+            $committed=State
+            Test-WithRetry $committed.Thumbprint
+            if($new -and $committed.Generation -ne $new.Generation){Remove-Generation $new.Generation}
+        }catch{
+            Log ('Renewal rollback requires manual review; generated recovery files retained: '+$_.Exception.Message)
+            Write-Warning 'Renewal rollback could not be verified; certificate recovery files were preserved.'
+        }
+        throw $failure
     }
-    try{Remove-Cert $oldThumb}catch{Log 'Old certificate cleanup needs attention.'}
-    if($oldGen -match '^g-[a-f0-9]{32}$'){
-        try{Remove-Item -LiteralPath (Join-Path (Join-Path $Root 'private') $oldGen) -Recurse -Force}catch{Log 'Old private directory cleanup needs attention.'}
+    try{Remove-Generation $oldGen}catch{
+        Log ('Old certificate cleanup needs attention; generation retained if trust could not be removed: '+$_.Exception.Message)
+        Write-Warning 'Old certificate cleanup needs attention; review local manager.log.'
     }
     Log ('Certificate renewed. Expires '+$st.Expires)
     Say ('New local certificate expires: '+$st.Expires)
@@ -813,6 +891,7 @@ function Install-Core {
     Hash (Join-Path $src 'OpenSSL-x64-hybridCRT-4.1.1.msi') 'A28D0E3E607BC5BEF0138644E2EA8DB0D5ACD1D7BC0A408341EDE2323B9DAB04'
     if($recover){Phase 'Preserve incomplete installation'; Backup-Incomplete | Out-Null}
     $new=$null;$made=$false;$registrationAttempted=$false;$hostAdded=$false
+    $script:CreatedWatchTask=$false
     try{
         Phase 'Create protected installation directory'
         Protect-Root; $made=$true
@@ -869,6 +948,7 @@ function Install-Core {
             try{
                 $task=Get-RelayTask
                 if($task){
+                    if(-not $script:CreatedWatchTask){throw 'Task creation was not confirmed. Refusing to modify a task of uncertain origin.'}
                     Assert-TaskIdentity $task
                     if([int]$task.State -eq 4){
                         Submit-Maintenance 'Stop'
@@ -886,7 +966,9 @@ function Install-Core {
         if($safeCleanup -and $made){
             try{
                 if($hostAdded -or @(Host-Lines | Where-Object {Managed-HostLine $_}).Count -gt 0){Remove-Host}
-                if($new){Remove-Cert $new.Thumbprint}
+                foreach($d in @(Get-ChildItem -LiteralPath (Join-Path $Root 'private') -Directory | Where-Object {$_.Name -match '^g-[a-f0-9]{32}$'})){
+                    Remove-Generation $d.Name
+                }
                 if(Get-RelayTask){throw 'Startup task still exists; retaining directory.'}
                 Get-SafeTree $Root | Out-Null
                 Remove-Item -LiteralPath $Root -Recurse -Force
@@ -914,8 +996,7 @@ function Uninstall([switch]$Confirmed) {
         Stop-Relay
         Remove-Host
         foreach($d in @(Get-ChildItem (Join-Path $Root 'private') -Directory | Where-Object {$_.Name -match '^g-[a-f0-9]{32}$'})){
-            $f=Join-Path $d.FullName 'local.cer'
-            if(Test-Path $f){$c=New-Object Security.Cryptography.X509Certificates.X509Certificate2($f);Remove-Cert $c.Thumbprint}
+            Remove-Generation $d.Name
         }
         if(Get-RelayTask){Remove-WatchTask}
     }finally{$lock.Dispose()}
@@ -1009,7 +1090,11 @@ try{
             $st=Assert-Managed
             $task=Get-RelayTask
             $status='Attention'
-            if($st.Complete -and $task -and (Task-Running) -and (Running) -and ([datetime]$st.Expires -gt (Get-Date))){$status='Running'}
+            if($st.Complete -and $task -and (Task-Running) -and (Running) -and ([datetime]$st.Expires -gt (Get-Date))){
+                $mapping=@(Host-Lines)
+                $trusted=Test-Path -LiteralPath ('Cert:\LocalMachine\Root\'+$st.Thumbprint)
+                if($mapping.Count -eq 1 -and (Managed-HostLine $mapping[0]) -and $trusted -and (Get-WatchConfiguration ([string]$task.Xml)).Valid){$status='Running'}
+            }
             Write-Output ('STATE|'+$status+'|'+$st.Expires)
         }
         exit 0
@@ -1020,7 +1105,7 @@ try{
         Phase $Mode
         $st=Assert-Managed
         switch($Mode){
-            'Verify' {$lock=Lock;try{Test-WithRetry $st.Thumbprint;Show-WatchTask}catch{throw}finally{$lock.Dispose()}}
+            'Verify' {Verify-Current}
             'Repair' {Submit-Maintenance 'Repair'}
             'Renew' {Submit-Maintenance 'Renew'}
             'Remove' {Uninstall -Confirmed}
@@ -1046,7 +1131,7 @@ try{
         Write-Host '4. Uninstall / restore direct routing'
         Write-Host '0. Exit'
         switch(Read-Host 'Choose'){
-            '1' {$lock=Lock;try{Test-WithRetry $st.Thumbprint;Show-WatchTask}catch{throw}finally{$lock.Dispose()}}
+            '1' {Verify-Current}
             '2' {Submit-Maintenance 'Repair'}
             '3' {Submit-Maintenance 'Renew'}
             '4' {Uninstall}

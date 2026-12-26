@@ -2,7 +2,9 @@
 
 # أداة توافق الربط مع هيئة الزكاة — ZATCA TLS Compatibility Tool
 
-**الإصدار المستقر 1.0.2:** [تحميل EXE بالعربية والإنجليزية](https://github.com/alsnaani/zatca-legacy-tls-bridge/releases/tag/v1.0.2) (64-bit، ‎.NET Framework 4.5.1، واجهة Windows الرسومية). لا تحتاج لفك الضغط أو تنزيل المكتبات. الملف غير موقع رقمياً؛ تحقق من SHA-256.
+**الإصدار المستقر 1.0.3:** [تحميل EXE بالعربية والإنجليزية](https://github.com/alsnaani/zatca-legacy-tls-bridge/releases/tag/v1.0.3) (64-bit، ‎.NET Framework 4.5.1، واجهة Windows الرسومية). لا تحتاج لفك الضغط أو تنزيل المكتبات. الملف غير موقع رقمياً؛ تحقق من SHA-256.
+
+**الترقية:** فتح النسخة الجديدة لا يستبدل الربط العامل تلقائيًا. لتطبيق إصلاحات المحرك، خذ نسخة احتياطية وحدد فترة صيانة ثم أوقف المزامنة، أزل الربط السابق وثبّت الجديد واختبر الفواتير. [إرشادات الأمان عند ظهور تحذير الحماية](SECURITY.md#antivirus-and-executable-authenticity).
 
 [English](README.md) · [التثبيت](#التثبيت) · [الأمان](SECURITY.md) · [استكشاف الأخطاء](docs/TROUBLESHOOTING.md)
 

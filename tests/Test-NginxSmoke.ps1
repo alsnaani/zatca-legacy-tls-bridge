@@ -6,7 +6,7 @@ $repo=Split-Path -Parent $PSScriptRoot
 $tokens=$null; $errors=$null
 $ast=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repo 'Relay.ps1'),[ref]$tokens,[ref]$errors)
 if(@($errors).Count){throw 'Relay source has parser errors'}
-foreach($fn in @('Test-IPv4Literal','Test-ResolverIPv4','Test-PublicIPv4','Get-PublicDnsAddresses','Test-ZatcaResolver','Resolver','Config')){
+foreach($fn in @('Test-IPv4Literal','Test-ResolverIPv4','Test-PublicIPv4','Get-PublicDnsAddresses','Test-ZatcaResolver','Get-ResolverWmiAdapters','Get-ResolverDotNetInterfaces','Get-ResolverCandidates','Resolver','Config')){
     $f=$ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fn},$true)
     if(@($f).Count -ne 1){throw "Missing function: $fn"}
     . ([scriptblock]::Create($f[0].Extent.Text))

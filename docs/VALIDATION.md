@@ -1,6 +1,6 @@
 # Validation and release readiness
 
-Status: **1.0.4 — stable independent project release, not ZATCA/production-certified.** The maintainer reported successful operation on three Windows Server 2012 R2 installations on 17 December 2026. On 19–20 December two additional servers reported an incomplete setup and an Element not found error after a successful HTTPS diagnostic. One OS screenshot confirmed build 9600. On 20 December, the affected server confirmed Windows Server 2012 R2 build 9600 with PowerShell 4.0: task registration succeeded but the registered-settings check rejected the definition; exact divergent field was not logged in v1.0.1. The v1.0.2 fixes require follow-up field tests.
+Status: **1.0.5 — stable independent project release, not ZATCA/production-certified.** The maintainer reported successful operation on three Windows Server 2012 R2 installations on 17 December 2026. On 19–20 December two additional servers reported an incomplete setup and an Element not found error after a successful HTTPS diagnostic. One OS screenshot confirmed build 9600. On 20 December, the affected server confirmed Windows Server 2012 R2 build 9600 with PowerShell 4.0: task registration succeeded but the registered-settings check rejected the definition; exact divergent field was not logged in v1.0.1. The v1.0.2 fixes require follow-up field tests.
 
 | Check | Current evidence |
 | --- | --- |
@@ -43,3 +43,7 @@ Release publication is gated by independent Nginx PGP and SHA256 verification, P
 ## v1.0.4 DNS field report and checks
 
 The maintainer's Server 2012 R2 PowerShell 4.0 diagnostic on 29 December 2026 showed an empty IPv4 DNS server list, IPv6 link-local DNS, a working public A answer from Windows DNS, and a working public A answer when explicitly querying the existing IPv4 default gateway. This explains the v1.0.3 preflight failure. The new fallback uses the verified existing gateway solely as the relay's resolver; it does not change Windows network settings. Offline tests simulate the legacy DNS record shape and gateway fallback, address changes, configured resolver priority and rejected unsafe results. The hosted release also exercises the existing normal lifecycle and scheduler recovery. Retest the new EXE on the reported 2012 R2 system; the hosted lab is not that server.
+
+## v1.0.5 legacy module availability
+
+A follow-up report on 29 December 2026 showed v1.0.4 failing before installation because PowerShell 4.0 could not autoload NetTCPIP (Get-NetRoute). The replacement discovery uses read-only WMI Win32_NetworkAdapterConfiguration and .NET NetworkInterface APIs; neither modern enumeration cmdlet is required. Regression tests force both modern cmdlets to throw and simulate WMI/.NET failures independently, duplicate gateway addresses, disconnected adapters and invalid DNS answers. The direct Resolve-DnsName validation remains required; no DNS settings are written. Hosted tests do not establish success on the reported physical Server 2012 R2 system.

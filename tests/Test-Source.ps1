@@ -12,7 +12,7 @@ foreach($name in @('Relay.ps1','Prepare-Payload.ps1','tests\Test-Source.ps1','te
     Write-Host "PASS: parsed $name"
 }
 # Evaluate only isolated pure helpers and the configuration renderer.
-foreach($fn in @('Test-IPv4Literal','Test-ResolverIPv4','Test-PublicIPv4','Get-PublicDnsAddresses','Test-ZatcaResolver','Resolver','Config')){
+foreach($fn in @('Test-IPv4Literal','Test-ResolverIPv4','Test-PublicIPv4','Get-PublicDnsAddresses','Test-ZatcaResolver','Get-ResolverWmiAdapters','Get-ResolverDotNetInterfaces','Get-ResolverCandidates','Resolver','Config')){
     $definition=$asts['Relay.ps1'].FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fn},$true)
     if(@($definition).Count -ne 1){throw "Missing helper: $fn"}
     . ([scriptblock]::Create($definition[0].Extent.Text))
@@ -92,15 +92,41 @@ foreach($invalid in $bad){
 }
 Write-Host 'PASS: semantic task XML validation accepts equivalent zero durations and documented defaults; rejects finite timeouts and invalid startup settings.'
 
-# DNS regression: existing IPv4 routes/gateways and DNS records are simulated.
+# DNS regression: simulate missing NetTCPIP/DnsClient enumeration modules,
+# legacy WMI, and independent .NET network interface data.
 # No DNS queries or network configuration commands are invoked in this test.
+Set-StrictMode -Version 2
 $HostName='gw-fatoora.zatca.gov.sa'
-$script:dnsConfig=@()
-$script:dnsRoutes=@()
+$script:dnsConfig=@('fe80::1')
+$script:dnsGateways=@('fe80::1','192.168.0.1')
 $script:dnsAnswers=@{}
 $script:dnsQueries=@()
-function Get-NetRoute {param($AddressFamily,$DestinationPrefix,$ErrorAction) $script:dnsRoutes}
-function Get-DnsClientServerAddress {param($AddressFamily,$InterfaceIndex,$ErrorAction) [PSCustomObject]@{ServerAddresses=$script:dnsConfig}}
+$script:wmiFails=$false
+$script:dotNetFails=$false
+$script:dotNetAdapters=@()
+$script:modernCalls=0
+function Get-NetRoute { $script:modernCalls++; throw 'CouldNotAutoloadMatchingModule: NetTCPIP' }
+function Get-DnsClientServerAddress { $script:modernCalls++; throw 'CouldNotAutoloadMatchingModule: DnsClient' }
+function Get-WmiObject {
+    param($Class,$Filter,$ErrorAction)
+    if($Class -ne 'Win32_NetworkAdapterConfiguration' -or $Filter -ne 'IPEnabled=True'){throw 'Unexpected WMI query'}
+    if($script:wmiFails){throw 'Simulated WMI unavailable'}
+    [PSCustomObject]@{DNSServerSearchOrder=$script:dnsConfig;DefaultIPGateway=$script:dnsGateways}
+    [PSCustomObject]@{DNSServerSearchOrder=$null;DefaultIPGateway=$null}
+}
+function Get-ResolverDotNetInterfaces {
+    if($script:dotNetFails){throw 'Simulated .NET enumeration unavailable'}
+    $script:dotNetAdapters
+}
+function New-TestAdapter([string]$status,[string]$kind,[string[]]$dns,[string[]]$gateways){
+    $properties=[PSCustomObject]@{
+        DnsAddresses=@($dns | ForEach-Object {[Net.IPAddress]::Parse($_)})
+        GatewayAddresses=@($gateways | ForEach-Object {[PSCustomObject]@{Address=[Net.IPAddress]::Parse($_)}})
+    }
+    $item=[PSCustomObject]@{OperationalStatus=[System.Net.NetworkInformation.OperationalStatus]$status;NetworkInterfaceType=[System.Net.NetworkInformation.NetworkInterfaceType]$kind;Properties=$properties}
+    $item | Add-Member -MemberType ScriptMethod -Name GetIPProperties -Value {$this.Properties}
+    return $item
+}
 function Resolve-DnsName {
     param($Name,$Server,$Type,[switch]$DnsOnly,[switch]$NoHostsFile,$ErrorAction)
     if($Name -ne $HostName -or $Type -ne 'A' -or -not $DnsOnly -or -not $NoHostsFile){throw 'Unexpected DNS query parameters'}
@@ -113,9 +139,34 @@ $publicLegacy=@([PSCustomObject]@{QueryType='CNAME';Section='Answer';NameHost='g
     [PSCustomObject]@{QueryType='A';Section='Answer';IP4Address='82.197.55.5'})
 $publicModern=@([PSCustomObject]@{Type='A';Section='Answer';IPAddress='82.197.55.6'})
 $privateAnswer=@([PSCustomObject]@{QueryType='A';Section='Answer';IP4Address='127.0.0.1'})
-$script:dnsRoutes=@([PSCustomObject]@{InterfaceIndex=12;RouteMetric=10;NextHop='192.168.0.1'})
 $script:dnsAnswers=@{'192.168.0.1'=$publicLegacy}
 if((Resolver) -ne '192.168.0.1' -or ($script:dnsQueries -join ',') -ne '192.168.0.1'){throw 'IPv6-only DNS/gateway fallback failed'}
+# Legacy WMI still works when .NET enumeration is unavailable.
+$script:dotNetFails=$true
+$script:dnsQueries=@()
+if((Resolver) -ne '192.168.0.1' -or ($script:dnsQueries -join ',') -ne '192.168.0.1'){throw 'WMI-only fallback failed'}
+$script:dotNetFails=$false
+# Neither WMI nor the modern cmdlets are required if .NET is available.
+$script:wmiFails=$true
+$script:dotNetAdapters=@(
+    (New-TestAdapter 'Down' 'Ethernet' @('192.168.0.123') @('192.168.0.124')),
+    (New-TestAdapter 'Up' 'Loopback' @('192.168.0.125') @('192.168.0.126')),
+    (New-TestAdapter 'Up' 'Ethernet' @('fe80::1') @('192.168.0.1')),
+    (New-TestAdapter 'Up' 'Ethernet' @() @('192.168.0.1'))
+)
+$script:dnsQueries=@()
+if((Resolver) -ne '192.168.0.1' -or ($script:dnsQueries -join ',') -ne '192.168.0.1'){throw '.NET-only fallback or active interface filtering failed'}
+# Both providers fail: fail closed with no DNS queries.
+$script:dotNetFails=$true
+$script:dnsQueries=@()
+$rejected=$false
+try{Resolver | Out-Null}catch{$rejected=$true}
+if(-not $rejected -or @($script:dnsQueries).Count -ne 0){throw 'Missing network providers did not fail closed'}
+$script:wmiFails=$false
+$script:dotNetFails=$false
+# Both report the same gateway: one query, and configured DNS still takes priority.
+$script:dnsQueries=@()
+if((Resolver) -ne '192.168.0.1' -or ($script:dnsQueries -join ',') -ne '192.168.0.1'){throw 'Provider deduplication failed'}
 # DNS target addresses can change; nginx still resolves the hostname dynamically.
 $script:dnsAnswers['192.168.0.1']=$publicModern
 $script:dnsQueries=@()
@@ -147,9 +198,11 @@ foreach($bad in @('127.0.0.1','999.0.0.1','fe80::1','192.168.0.1;')){
     try{Config 'g-00112233445566778899aabbccddeeff' $bad | Out-Null}catch{$rejected=$true}
     if(-not $rejected){throw "Invalid config resolver accepted: $bad"}
 }
-Write-Host 'PASS: IPv6-only DNS with verified existing IPv4 gateway, legacy DNS record shape, configured resolver precedence, fail-closed public address checks and no external fallback.'
+if($script:modernCalls -ne 0){throw 'Modern network enumeration module invoked'}
+Write-Host 'PASS: unavailable NetTCPIP/DnsClient enumeration, WMI and .NET fallbacks, active adapter filtering, deduplication, verified configured DNS priority and safe public A answers.'
 # Remove mocked networking cmdlets before other tests.
-Remove-Item Function:\Get-NetRoute,Function:\Get-DnsClientServerAddress,Function:\Resolve-DnsName
+Remove-Item Function:\Get-NetRoute,Function:\Get-DnsClientServerAddress,Function:\Resolve-DnsName,Function:\Get-WmiObject,Function:\Get-ResolverDotNetInterfaces
+Set-StrictMode -Off
 
 # Regression: atomic state replacement uses a disposable, isolated file only.
 # Stub owner normalization because this is an offline non-admin test.

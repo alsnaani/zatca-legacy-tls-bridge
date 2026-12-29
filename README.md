@@ -1,11 +1,11 @@
 # ZATCA TLS Compatibility Tool
 
-**Stable release 1.0.4:** [Download the standalone bilingual EXE](https://github.com/alsnaani/zatca-legacy-tls-bridge/releases/tag/v1.0.4) (x64, .NET Framework 4.5.1, Windows Desktop Experience). No dependency download or ZIP extraction is needed for the EXE. The portable ZIP/Setup.cmd remains available. The EXE is unsigned; verify its SHA-256.
+**Maintenance release 1.0.5:** [Download the standalone bilingual EXE](https://github.com/alsnaani/zatca-legacy-tls-bridge/releases/tag/v1.0.5) (x64, .NET Framework 4.5.1, Windows Desktop Experience). No dependency download or ZIP extraction is needed for the EXE. The portable ZIP/Setup.cmd remains available. The EXE is unsigned; verify its SHA-256.
 
 **Updating:** a new EXE does not automatically replace an existing active installation. To apply engine fixes, plan a maintenance window, snapshot, pause synchronization, remove the old managed relay, install the new one, and verify invoice delivery. See [security guidance for antivirus alerts](SECURITY.md#antivirus-and-executable-authenticity).
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Release: 1.0.4](https://img.shields.io/badge/release-1.0.4-green.svg)](https://github.com/alsnaani/zatca-legacy-tls-bridge/releases/tag/v1.0.4)
+[![Release: 1.0.5](https://img.shields.io/badge/release-1.0.5-green.svg)](https://github.com/alsnaani/zatca-legacy-tls-bridge/releases/tag/v1.0.5)
 [![Platform](https://img.shields.io/badge/target-Windows%20Server%202012%20R2-0078D4.svg)](docs/VALIDATION.md)
 
 **A local TLS compatibility bridge for legacy ERP integrations with Saudi Arabia's ZATCA Fatoora invoice APIs — without changing application source code.**
@@ -117,3 +117,7 @@ Issues and pull requests are welcome, especially **sanitized testing reports on 
 Original project code and documentation: [MIT](LICENSE), copyright Ahmed Mohammed Ali Al-sanaani. Nginx, the official OpenSSL MSI and the public CA certificate have their own licensing and provenance; see [third-party notices](THIRD_PARTY_NOTICES.md).
 
 Built as an independent community workaround for engineers supporting legacy Saudi e-invoicing installations. No affiliation, endorsement or certification from ZATCA, Microsoft, Nginx or OpenSSL is implied.
+
+### Compatibility with unavailable network enumeration modules
+
+On Server 2012 R2, v1.0.4 can fail when NetTCPIP cannot autoload. v1.0.5 reads existing adapter DNS and gateway addresses through WMI and .NET instead, with independent fallbacks. It still verifies each candidate with a direct DNS query, using the existing configured IPv4 DNS before a verified gateway. No network configuration is changed.

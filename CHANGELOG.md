@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.5 — 2026-12-29
+
+- Fix preflight on Server 2012 R2 when NetTCPIP cannot autoload (field report: CouldNotAutoloadMatchingModule).
+- Discover existing DNS servers and gateways through independent read-only WMI and .NET network interface providers, without Get-NetRoute or Get-DnsClientServerAddress. Preserve verified configured DNS priority and deduplicate candidates.
+- Add diagnostic warnings for provider and DNS query failures, plus offline tests with unavailable providers and legacy DNS records. Keep upstream verification and network settings intact.
+
 ## 1.0.4 — 2026-12-29
 
 - Fix DNS discovery on Windows Server 2012 R2 when the router advertises DNS only via IPv6 (reported field configuration).

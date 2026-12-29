@@ -17,7 +17,7 @@ $Utf8=New-Object System.Text.UTF8Encoding($false)
 $Latin=[Text.Encoding]::GetEncoding(28591)
 $Pin='4FA3126D8D3A11D1C4855A4F807CBAD6CF919D3A5A88B03BEA2C6372D93C40C9'
 $AdminSid='S-1-5-32-544'; $SystemSid='S-1-5-18'
-# Source version: 1.0.4 (Windows Server 2012 R2 target; field validation required)
+# Source version: 1.0.5 (Windows Server 2012 R2 target; field validation required)
 $script:Phase='Initialization'
 $script:LabTaskSettingsFallbackVerified=$false
 $script:CreatedWatchTask=$false
@@ -301,31 +301,60 @@ function Test-ZatcaResolver([string]$server){
         $records=@(Resolve-DnsName -Name $HostName -Server $server -Type A -DnsOnly -NoHostsFile -ErrorAction Stop)
         $addresses=@(Get-PublicDnsAddresses $records)
         return ($addresses.Count -gt 0)
-    }catch{return $false}
+    }catch{Write-Warning ('DNS candidate '+$server+' rejected: '+$_.Exception.Message);return $false}
+}
+# Both providers are read-only and available on the target .NET/Windows
+# generation. Do not autoload NetTCPIP or DnsClient just to enumerate adapters.
+function Get-ResolverWmiAdapters {
+    Get-WmiObject -Class Win32_NetworkAdapterConfiguration -Filter 'IPEnabled=True' -ErrorAction Stop
+}
+function Get-ResolverDotNetInterfaces {
+    [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()
+}
+function Get-ResolverCandidates {
+    $dns=@(); $gateways=@()
+    try {
+        foreach($adapter in @(Get-ResolverWmiAdapters)){
+            $servers=$adapter.PSObject.Properties['DNSServerSearchOrder']
+            $hops=$adapter.PSObject.Properties['DefaultIPGateway']
+            if($servers){$dns+=@($servers.Value)}
+            if($hops){$gateways+=@($hops.Value)}
+        }
+        Say 'DNS discovery: WMI adapter configuration read.'
+    }catch{Write-Warning ('DNS discovery: WMI unavailable; trying .NET network interfaces. '+$_.Exception.Message)}
+    # Independently enumerate live adapters via .NET even if WMI is empty
+    # or fails; duplicates are removed before any DNS query.
+    try {
+        foreach($adapter in @(Get-ResolverDotNetInterfaces)){
+            if($adapter.OperationalStatus -ne [System.Net.NetworkInformation.OperationalStatus]::Up -or
+               $adapter.NetworkInterfaceType -eq [System.Net.NetworkInformation.NetworkInterfaceType]::Loopback){continue}
+            try {
+                $properties=$adapter.GetIPProperties()
+                foreach($address in $properties.DnsAddresses){$dns+=@($address.ToString())}
+                foreach($hop in $properties.GatewayAddresses){$gateways+=@($hop.Address.ToString())}
+            }catch{Write-Warning ('DNS discovery: one .NET adapter could not be read. '+$_.Exception.Message)}
+        }
+        Say 'DNS discovery: .NET network interfaces read.'
+    }catch{Write-Warning ('DNS discovery: .NET network enumeration unavailable. '+$_.Exception.Message)}
+    return [PSCustomObject]@{
+        Dns=@($dns | Where-Object {Test-ResolverIPv4 ([string]$_)} | ForEach-Object {[string]$_} | Select-Object -Unique)
+        Gateways=@($gateways | Where-Object {Test-ResolverIPv4 ([string]$_)} | ForEach-Object {[string]$_} | Select-Object -Unique)
+    }
 }
 function Resolver {
-    $routes=@(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object RouteMetric)
-    $ifaces=@($routes | ForEach-Object {$_.InterfaceIndex} | Select-Object -Unique)
-    $dns=@()
-    foreach($idx in $ifaces){$dns+=@(Get-DnsClientServerAddress -AddressFamily IPv4 -InterfaceIndex $idx -ErrorAction SilentlyContinue | ForEach-Object {$_.ServerAddresses})}
-    $dns+=@(Get-DnsClientServerAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object {$_.ServerAddresses})
+    $candidates=Get-ResolverCandidates
     $checked=@{}
-    foreach($d in @($dns | Where-Object {Test-ResolverIPv4 ([string]$_)} | Select-Object -Unique)){
-        $checked[[string]$d]=$true
+    foreach($d in $candidates.Dns){
+        $checked[$d]=$true
         if(Test-ZatcaResolver $d){
             Say ("DNS: using verified configured IPv4 resolver "+$d+" (relay only).")
-            return [string]$d
+            return $d
         }
     }
-    # Some routers advertise DNS only by IPv6 (often fe80::1). Nginx does
-    # not need a new Windows DNS setting: try existing IPv4 default gateways,
-    # ONLY if they independently answer this exact hostname with public A records.
-    # No public third-party DNS fallback, adapter changes, or fixed ZATCA IP.
-    foreach($route in $routes){
-        $hop=$route.PSObject.Properties['NextHop']
-        if(-not $hop){continue}
-        $gateway=[string]$hop.Value
-        if(-not (Test-ResolverIPv4 $gateway) -or $checked.ContainsKey($gateway)){continue}
+    # Some routers advertise DNS only by IPv6 (often fe80::1). Try
+    # existing IPv4 default gateways only, verifying public A answers.
+    foreach($gateway in $candidates.Gateways){
+        if($checked.ContainsKey($gateway)){continue}
         $checked[$gateway]=$true
         if(Test-ZatcaResolver $gateway){
             Say ("DNS: verified IPv4 default gateway "+$gateway+" as relay-only resolver; Windows network settings unchanged.")

@@ -281,7 +281,7 @@ function Get-PublicDnsAddresses([object[]]$records){
     foreach($r in $records){
         # Server 2012 R2 may expose QueryType/IP4Address instead of Type/IPAddress.
         $type=$r.PSObject.Properties['Type']
-        if(-not $type){$type=$r.PSObject.Properties['QueryType']}
+        if(-not $type -or -not $type.Value){$type=$r.PSObject.Properties['QueryType']}
         if(-not $type -or [string]$type.Value -notin @('A','1')){continue}
         $section=$r.PSObject.Properties['Section']
         if($section -and [string]$section.Value -notin @('Answer','1')){continue}
@@ -308,7 +308,7 @@ function Resolver {
     $ifaces=@($routes | ForEach-Object {$_.InterfaceIndex} | Select-Object -Unique)
     $dns=@()
     foreach($idx in $ifaces){$dns+=@(Get-DnsClientServerAddress -AddressFamily IPv4 -InterfaceIndex $idx -ErrorAction SilentlyContinue | ForEach-Object {$_.ServerAddresses})}
-    $dns+=@(Get-DnsClientServerAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object {$_.ServerAddresses})}
+    $dns+=@(Get-DnsClientServerAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object {$_.ServerAddresses})
     $checked=@{}
     foreach($d in @($dns | Where-Object {Test-ResolverIPv4 ([string]$_)} | Select-Object -Unique)){
         $checked[[string]$d]=$true

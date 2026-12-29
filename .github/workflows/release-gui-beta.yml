@@ -37,7 +37,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Validate source
+      - name: Validate source and DNS regression tests
         shell: powershell
         run: .\tests\Test-Source.ps1
       - name: Test legacy-compatible port ownership

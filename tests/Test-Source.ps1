@@ -7,7 +7,7 @@ foreach($name in @('Relay.ps1','Prepare-Payload.ps1','tests\Test-Source.ps1','te
     $tokens=$null; $errors=$null
     $path=Join-Path $repoRoot $name
     $ast=[System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
-    if(@($errors).Count -gt 0){throw ("Parser errors in $name : "+($errors | Out-String))}
+    if(@($errors).Count -gt 0){throw ("Parser errors in $name : "+(($errors | ForEach-Object {"Line $($_.Extent.StartLineNumber): $($_.Message)"}) -join "; "))}
     $asts[$name]=$ast
     Write-Host "PASS: parsed $name"
 }

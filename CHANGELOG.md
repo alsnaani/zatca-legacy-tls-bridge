@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.4 — 2026-12-29
+
+- Fix DNS discovery on Windows Server 2012 R2 when the router advertises DNS only via IPv6 (reported field configuration).
+- Prefer existing configured IPv4 DNS; otherwise try only the existing IPv4 default gateways and require verified public A answers for the exact ZATCA hostname. No Windows adapter, IP, DNS, gateway or route settings are changed.
+- Accept both legacy QueryType/IP4Address and modern Type/IPAddress records. Reject private, loopback and other non-public A records. Keep dynamic hostname resolution, verified upstream TLS and the existing invoice proxy restrictions.
+- Add isolated DNS regression tests for fallback, DNS address changes, priority, unsafe results and no hardcoded external DNS.
+
 ## 1.0.3 — 2026-12-26
 
 - Atomically write state and maintenance configuration; test failed replacement.

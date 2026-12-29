@@ -6,11 +6,12 @@ $repo=Split-Path -Parent $PSScriptRoot
 $tokens=$null; $errors=$null
 $ast=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $repo 'Relay.ps1'),[ref]$tokens,[ref]$errors)
 if(@($errors).Count){throw 'Relay source has parser errors'}
-foreach($fn in @('Config','Resolver')){
+foreach($fn in @('Test-IPv4Literal','Test-ResolverIPv4','Test-PublicIPv4','Get-PublicDnsAddresses','Test-ZatcaResolver','Resolver','Config')){
     $f=$ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fn},$true)
     if(@($f).Count -ne 1){throw "Missing function: $fn"}
     . ([scriptblock]::Create($f[0].Extent.Text))
 }
+function Say([string]$message){Write-Host $message}
 $HostName='gw-fatoora.zatca.gov.sa'
 $Root=Join-Path $env:RUNNER_TEMP ('zatca-smoke-'+[Guid]::NewGuid().ToString('N'))
 $gen='g-'+[Guid]::NewGuid().ToString('N')

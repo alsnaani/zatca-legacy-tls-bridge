@@ -17,7 +17,7 @@ $Utf8=New-Object System.Text.UTF8Encoding($false)
 $Latin=[Text.Encoding]::GetEncoding(28591)
 $Pin='4FA3126D8D3A11D1C4855A4F807CBAD6CF919D3A5A88B03BEA2C6372D93C40C9'
 $AdminSid='S-1-5-32-544'; $SystemSid='S-1-5-18'
-# Source version: 1.0.3 (Windows Server 2012 R2 target; field validation required)
+# Source version: 1.0.4 (Windows Server 2012 R2 target; field validation required)
 $script:Phase='Initialization'
 $script:LabTaskSettingsFallbackVerified=$false
 $script:CreatedWatchTask=$false
@@ -251,22 +251,88 @@ function Install-OpenSSL([string]$src){
         if($package -and (Test-Path $package)){Remove-Item -LiteralPath $package -Force}
     }
 }
+# Accept canonical IPv4 literals only. Never interpolate unchecked DNS data.
+function Test-IPv4Literal([string]$value){
+    if($value -notmatch '^(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){3}$'){return $false}
+    [Net.IPAddress]$ip=$null
+    if(-not [Net.IPAddress]::TryParse($value,[ref]$ip)){return $false}
+    return ($ip.AddressFamily -eq [Net.Sockets.AddressFamily]::InterNetwork -and $ip.IPAddressToString -ceq $value)
+}
+function Test-ResolverIPv4([string]$value){
+    if(-not (Test-IPv4Literal $value)){return $false}
+    $b=([Net.IPAddress]::Parse($value)).GetAddressBytes()
+    return ($b[0] -gt 0 -and $b[0] -ne 127 -and $b[0] -lt 224)
+}
+function Test-PublicIPv4([string]$value){
+    if(-not (Test-ResolverIPv4 $value)){return $false}
+    $b=([Net.IPAddress]::Parse($value)).GetAddressBytes()
+    # Reject local, shared, documentation, benchmarking and reserved ranges.
+    if($b[0] -eq 10 -or
+       ($b[0] -eq 100 -and $b[1] -ge 64 -and $b[1] -le 127) -or
+       ($b[0] -eq 169 -and $b[1] -eq 254) -or
+       ($b[0] -eq 172 -and $b[1] -ge 16 -and $b[1] -le 31) -or
+       ($b[0] -eq 192 -and ($b[1] -eq 168 -or ($b[1] -eq 0 -and $b[2] -in @(0,2)) -or ($b[1] -eq 88 -and $b[2] -eq 99))) -or
+       ($b[0] -eq 198 -and ($b[1] -in @(18,19) -or ($b[1] -eq 51 -and $b[2] -eq 100))) -or
+       ($b[0] -eq 203 -and $b[1] -eq 0 -and $b[2] -eq 113)){return $false}
+    return $true
+}
+function Get-PublicDnsAddresses([object[]]$records){
+    $addresses=@()
+    foreach($r in $records){
+        # Server 2012 R2 may expose QueryType/IP4Address instead of Type/IPAddress.
+        $type=$r.PSObject.Properties['Type']
+        if(-not $type){$type=$r.PSObject.Properties['QueryType']}
+        if(-not $type -or [string]$type.Value -notin @('A','1')){continue}
+        $section=$r.PSObject.Properties['Section']
+        if($section -and [string]$section.Value -notin @('Answer','1')){continue}
+        $addr=$r.PSObject.Properties['IPAddress']
+        if(-not $addr -or -not $addr.Value){$addr=$r.PSObject.Properties['IP4Address']}
+        if(-not $addr -or -not (Test-PublicIPv4 ([string]$addr.Value))){
+            throw 'DNS answer contains a non-public or invalid IPv4 address.'
+        }
+        $addresses+=([string]$addr.Value)
+    }
+    if($addresses.Count -eq 0){throw 'DNS answer contains no public IPv4 A records.'}
+    return @($addresses | Select-Object -Unique)
+}
+function Test-ZatcaResolver([string]$server){
+    if(-not (Test-ResolverIPv4 $server)){return $false}
+    try {
+        $records=@(Resolve-DnsName -Name $HostName -Server $server -Type A -DnsOnly -NoHostsFile -ErrorAction Stop)
+        $addresses=@(Get-PublicDnsAddresses $records)
+        return ($addresses.Count -gt 0)
+    }catch{return $false}
+}
 function Resolver {
     $routes=@(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object RouteMetric)
-    $ifaces=@($routes | ForEach-Object {$_.InterfaceIndex})
+    $ifaces=@($routes | ForEach-Object {$_.InterfaceIndex} | Select-Object -Unique)
     $dns=@()
     foreach($idx in $ifaces){$dns+=@(Get-DnsClientServerAddress -AddressFamily IPv4 -InterfaceIndex $idx -ErrorAction SilentlyContinue | ForEach-Object {$_.ServerAddresses})}
-    $dns+=@(Get-DnsClientServerAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object {$_.ServerAddresses})
-    foreach($d in @($dns | Where-Object {$_ -match '^\d{1,3}(\.\d{1,3}){3}$'} | Select-Object -Unique)){
-        try {
-            $ip=[Net.IPAddress]::Parse($d)
-            if([Net.IPAddress]::IsLoopback($ip) -or $d -eq '0.0.0.0'){continue}
-            $rec=@(Resolve-DnsName -Name $HostName -Server $d -Type A -DnsOnly -NoHostsFile -ErrorAction Stop | Where-Object {$_.Type -eq 'A'})
-            $public=@($rec | Where-Object {$_.IPAddress -and $_.IPAddress -notmatch '^(0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.)'})
-            if($rec.Count -gt 0 -and $public.Count -eq $rec.Count){return $d}
-        }catch{}
+    $dns+=@(Get-DnsClientServerAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object {$_.ServerAddresses})}
+    $checked=@{}
+    foreach($d in @($dns | Where-Object {Test-ResolverIPv4 ([string]$_)} | Select-Object -Unique)){
+        $checked[[string]$d]=$true
+        if(Test-ZatcaResolver $d){
+            Say ("DNS: using verified configured IPv4 resolver "+$d+" (relay only).")
+            return [string]$d
+        }
     }
-    throw 'No existing network DNS resolver returned a public ZATCA address. Configure working DNS first.'
+    # Some routers advertise DNS only by IPv6 (often fe80::1). Nginx does
+    # not need a new Windows DNS setting: try existing IPv4 default gateways,
+    # ONLY if they independently answer this exact hostname with public A records.
+    # No public third-party DNS fallback, adapter changes, or fixed ZATCA IP.
+    foreach($route in $routes){
+        $hop=$route.PSObject.Properties['NextHop']
+        if(-not $hop){continue}
+        $gateway=[string]$hop.Value
+        if(-not (Test-ResolverIPv4 $gateway) -or $checked.ContainsKey($gateway)){continue}
+        $checked[$gateway]=$true
+        if(Test-ZatcaResolver $gateway){
+            Say ("DNS: verified IPv4 default gateway "+$gateway+" as relay-only resolver; Windows network settings unchanged.")
+            return $gateway
+        }
+    }
+    throw 'No configured IPv4 DNS or existing IPv4 default gateway returned public ZATCA A records. Check router DNS availability. Windows IP and DNS settings were not changed.'
 }
 function Read-Hosts {
     SafePath $HostsFile
@@ -358,7 +424,7 @@ function Remove-Generation([string]$gen,[switch]$AllowIncomplete){
     Remove-Item -LiteralPath $dir -Recurse -Force
 }
 function Config([string]$gen,[string]$dns){
-    if($gen -notmatch '^g-[a-f0-9]{32}$' -or $dns -notmatch '^\d{1,3}(\.\d{1,3}){3}$'){throw 'Invalid config parameters'}
+    if($gen -notmatch '^g-[a-f0-9]{32}$' -or -not (Test-ResolverIPv4 $dns)){throw 'Invalid config parameters'}
     $c=@'
 worker_processes 1;
 pid logs/relay.pid;

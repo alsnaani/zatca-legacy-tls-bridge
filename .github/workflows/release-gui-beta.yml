@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: release-v1.0.3
+  group: release-v1.0.4
   cancel-in-progress: true
 jobs:
   verify-nginx:
@@ -30,7 +30,7 @@ jobs:
     permissions:
       contents: write
     env:
-      RELEASE_TAG: v1.0.3
+      RELEASE_TAG: v1.0.4
       ZATCA_DISPOSABLE_LAB: '1'
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -103,5 +103,5 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Unable to list releases.'}
           if(($existing | ConvertFrom-Json).tagName -contains $env:RELEASE_TAG){throw 'Release already exists; choose a new version.'}
           $assets=@(Get-ChildItem .\dist -File | ForEach-Object {$_.FullName})
-          & gh release create $env:RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --latest --title "ZATCA TLS Compatibility Tool $env:RELEASE_TAG" --notes-file docs/RELEASE-v1.0.3.md
+          & gh release create $env:RELEASE_TAG @assets --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --latest --title "ZATCA TLS Compatibility Tool $env:RELEASE_TAG" --notes-file docs/RELEASE-v1.0.4.md
           if($LASTEXITCODE -ne 0){throw 'Publication failed.'}

@@ -3,7 +3,7 @@
 $ErrorActionPreference='Stop'
 $repoRoot=Split-Path -Parent $PSScriptRoot
 $asts=@{}
-foreach($name in @('Relay.ps1','Prepare-Payload.ps1','tests\Test-Source.ps1','tests\Test-PortOwnership.ps1','gui\Build.ps1')){
+foreach($name in @('Relay.ps1','Prepare-Payload.ps1','tests\Test-Source.ps1','tests\Test-PortOwnership.ps1','tests\Test-NginxSmoke.ps1','gui\Build.ps1')){
     $tokens=$null; $errors=$null
     $path=Join-Path $repoRoot $name
     $ast=[System.Management.Automation.Language.Parser]::ParseFile($path,[ref]$tokens,[ref]$errors)
@@ -11,10 +11,12 @@ foreach($name in @('Relay.ps1','Prepare-Payload.ps1','tests\Test-Source.ps1','te
     $asts[$name]=$ast
     Write-Host "PASS: parsed $name"
 }
-$functionAst=$asts['Relay.ps1'].FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Config'},$true)
-if(@($functionAst).Count -ne 1){throw 'Expected one Config renderer'}
-# Only this isolated, pure renderer is evaluated, not the installer or watcher.
-. ([scriptblock]::Create($functionAst[0].Extent.Text))
+# Evaluate only isolated pure helpers and the configuration renderer.
+foreach($fn in @('Test-IPv4Literal','Test-ResolverIPv4','Test-PublicIPv4','Get-PublicDnsAddresses','Test-ZatcaResolver','Resolver','Config')){
+    $definition=$asts['Relay.ps1'].FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fn},$true)
+    if(@($definition).Count -ne 1){throw "Missing helper: $fn"}
+    . ([scriptblock]::Create($definition[0].Extent.Text))
+}
 $Root='C:\Program Files\ZATCA-TLS-Relay-Auto'
 $cfg=Config 'g-00112233445566778899aabbccddeeff' '192.0.2.53'
 foreach($required in @(
@@ -89,6 +91,65 @@ foreach($invalid in $bad){
     if($report.Valid){throw 'Unsafe or incorrect task configuration accepted'}
 }
 Write-Host 'PASS: semantic task XML validation accepts equivalent zero durations and documented defaults; rejects finite timeouts and invalid startup settings.'
+
+# DNS regression: existing IPv4 routes/gateways and DNS records are simulated.
+# No DNS queries or network configuration commands are invoked in this test.
+$HostName='gw-fatoora.zatca.gov.sa'
+$script:dnsConfig=@()
+$script:dnsRoutes=@()
+$script:dnsAnswers=@{}
+$script:dnsQueries=@()
+function Get-NetRoute {param($AddressFamily,$DestinationPrefix,$ErrorAction) $script:dnsRoutes}
+function Get-DnsClientServerAddress {param($AddressFamily,$InterfaceIndex,$ErrorAction) [PSCustomObject]@{ServerAddresses=$script:dnsConfig}}
+function Resolve-DnsName {
+    param($Name,$Server,$Type,[switch]$DnsOnly,[switch]$NoHostsFile,$ErrorAction)
+    if($Name -ne $HostName -or $Type -ne 'A' -or -not $DnsOnly -or -not $NoHostsFile){throw 'Unexpected DNS query parameters'}
+    $script:dnsQueries+=@($Server)
+    if(-not $script:dnsAnswers.ContainsKey($Server)){throw 'Simulated DNS timeout'}
+    return $script:dnsAnswers[$Server]
+}
+function Say([string]$message){Write-Host $message}
+$publicLegacy=@([PSCustomObject]@{QueryType='CNAME';Section='Answer';NameHost='gw-fatoora.zatca.gov.sa.cdn.cloudflare.net'},
+    [PSCustomObject]@{QueryType='A';Section='Answer';IP4Address='82.197.55.5'})
+$publicModern=@([PSCustomObject]@{Type='A';Section='Answer';IPAddress='82.197.55.6'})
+$privateAnswer=@([PSCustomObject]@{QueryType='A';Section='Answer';IP4Address='127.0.0.1'})
+$script:dnsRoutes=@([PSCustomObject]@{InterfaceIndex=12;RouteMetric=10;NextHop='192.168.0.1'})
+$script:dnsAnswers=@{'192.168.0.1'=$publicLegacy}
+if((Resolver) -ne '192.168.0.1' -or ($script:dnsQueries -join ',') -ne '192.168.0.1'){throw 'IPv6-only DNS/gateway fallback failed'}
+# DNS target addresses can change; nginx still resolves the hostname dynamically.
+$script:dnsAnswers['192.168.0.1']=$publicModern
+$script:dnsQueries=@()
+$chosen=Resolver
+$rendered=Config 'g-00112233445566778899aabbccddeeff' $chosen
+if($chosen -ne '192.168.0.1' -or -not $rendered.Contains('resolver 192.168.0.1 ipv6=off valid=60s;') -or -not $rendered.Contains('set $zatca_target gw-fatoora.zatca.gov.sa;') -or $rendered.Contains('82.197.55.5') -or $rendered.Contains('82.197.55.6')){throw 'Target address became hardcoded'}
+$script:dnsAnswers['192.168.0.1']=$publicLegacy
+# Existing configured IPv4 DNS remains first choice, no gateway query.
+$script:dnsConfig=@('192.168.0.53')
+$script:dnsAnswers['192.168.0.53']=$publicModern
+$script:dnsQueries=@()
+if((Resolver) -ne '192.168.0.53' -or ($script:dnsQueries -join ',') -ne '192.168.0.53'){throw 'Configured DNS precedence failed'}
+# Unusable configured DNS -> gateway; CNAME + legacy IP4Address accepted.
+$script:dnsAnswers['192.168.0.53']=$privateAnswer
+$script:dnsQueries=@()
+if((Resolver) -ne '192.168.0.1' -or ($script:dnsQueries -join ',') -ne '192.168.0.53,192.168.0.1'){throw 'Unusable DNS fallback failed'}
+# Gateway must be verified; do not silently use a public third-party DNS.
+$script:dnsAnswers['192.168.0.1']=@($publicLegacy+$privateAnswer)
+$script:dnsQueries=@()
+$rejected=$false
+try{Resolver | Out-Null}catch{$rejected=$true}
+if(-not $rejected -or ($script:dnsQueries -join ',') -ne '192.168.0.53,192.168.0.1'){throw 'Unsafe or unverified DNS fallback accepted'}
+foreach($bad in @('0.0.0.0','127.0.0.1','10.0.0.1','100.64.0.1','169.254.1.1','172.16.0.1','192.168.0.1','192.0.2.1','198.18.0.1','198.51.100.1','203.0.113.1','224.0.0.1','255.255.255.255','82.197.55.999','82.197.055.5','82.197.55.5;')){
+    if(Test-PublicIPv4 $bad){throw "Non-public/invalid A record accepted: $bad"}
+}
+if(-not (Test-PublicIPv4 '82.197.55.5')){throw 'Valid public A record rejected'}
+foreach($bad in @('127.0.0.1','999.0.0.1','fe80::1','192.168.0.1;')){
+    $rejected=$false
+    try{Config 'g-00112233445566778899aabbccddeeff' $bad | Out-Null}catch{$rejected=$true}
+    if(-not $rejected){throw "Invalid config resolver accepted: $bad"}
+}
+Write-Host 'PASS: IPv6-only DNS with verified existing IPv4 gateway, legacy DNS record shape, configured resolver precedence, fail-closed public address checks and no external fallback.'
+# Remove mocked networking cmdlets before other tests.
+Remove-Item Function:\Get-NetRoute,Function:\Get-DnsClientServerAddress,Function:\Resolve-DnsName
 
 # Regression: atomic state replacement uses a disposable, isolated file only.
 # Stub owner normalization because this is an offline non-admin test.

@@ -57,3 +57,8 @@ If the ScheduledTasks registration provider fails, v1.0.1 attempts a native XML-
 ### Registered task settings rejected (v1.0.2)
 
 On a Server 2012 R2 / PowerShell 4 field test, v1.0.1 successfully created the task but then failed its registered-settings check. v1.0.2 validates the task XML using the documented settings and duration semantics, records each diagnostic setting and attempts native re-registration only for a newly created, verified, stopped task. If the task is not proven to be safe to replace, the operation stops. The precise divergent setting on the affected server was not captured in v1.0.1.
+
+
+## DNS preflight on an IPv6-advertised DNS network (1.0.4)
+
+If v1.0.3 reports `No existing network DNS resolver returned a public ZATCA address`, use v1.0.4. Some routers advertise DNS solely via IPv6, although the existing IPv4 default gateway also answers DNS. The tool now tries configured IPv4 DNS first and then verifies existing IPv4 default gateways by querying only the ZATCA hostname. It never writes adapter, IP, DNS or route settings and does not redirect DNS to any hardcoded third-party resolver. If neither configured IPv4 DNS nor a default gateway returns public A records, preflight still stops safely. This is not a general IPv6-only network implementation (a reachable IPv4 gateway that answers DNS or configured IPv4 DNS is required).
